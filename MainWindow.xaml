@@ -9,12 +9,11 @@
         WindowStartupLocation="CenterScreen">
 
     <Window.Resources>
-
-        <!-- Toggle switch -->
         <Style x:Key="Switch" TargetType="ToggleButton">
             <Setter Property="Width" Value="46"/>
             <Setter Property="Height" Value="22"/>
             <Setter Property="Background" Value="#3A3A45"/>
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ToggleButton">
@@ -33,13 +32,12 @@
             </Setter>
         </Style>
 
-        <!-- Dark button -->
         <Style x:Key="DarkButton" TargetType="Button">
             <Setter Property="Background" Value="#252530"/>
             <Setter Property="Foreground" Value="#E0E0E0"/>
             <Setter Property="BorderBrush" Value="#3A3A45"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="Padding" Value="10,8"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Template">
@@ -65,10 +63,9 @@
             </Setter>
         </Style>
 
-        <!-- Dark radio -->
         <Style x:Key="DarkRadio" TargetType="RadioButton">
             <Setter Property="Foreground" Value="#E0E0E0"/>
-            <Setter Property="Margin" Value="0,4,0,4"/>
+            <Setter Property="Margin" Value="0,4"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -76,10 +73,9 @@
                         <StackPanel Orientation="Horizontal">
                             <Border x:Name="Outer" Width="18" Height="18" CornerRadius="9"
                                     BorderBrush="#5A5A65" BorderThickness="2" Background="Transparent">
-                                <Ellipse x:Name="Inner" Width="8" Height="8" Fill="#00D4FF"
-                                         Visibility="Collapsed"/>
+                                <Ellipse x:Name="Inner" Width="8" Height="8" Fill="#00D4FF" Visibility="Collapsed"/>
                             </Border>
-                            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"/>
+                            <ContentPresenter ContentSource="Content" Margin="8,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
@@ -92,7 +88,6 @@
             </Setter>
         </Style>
 
-        <!-- Dark textbox -->
         <Style x:Key="DarkTextBox" TargetType="TextBox">
             <Setter Property="Background" Value="#252530"/>
             <Setter Property="Foreground" Value="#E0E0E0"/>
@@ -100,9 +95,9 @@
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="6,4"/>
             <Setter Property="CaretBrush" Value="#00D4FF"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
 
-        <!-- Slider -->
         <Style x:Key="DarkSlider" TargetType="Slider">
             <Setter Property="Foreground" Value="#00D4FF"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
@@ -110,7 +105,6 @@
             <Setter Property="TickFrequency" Value="1"/>
         </Style>
 
-        <!-- Labels -->
         <Style x:Key="Label" TargetType="TextBlock">
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Foreground" Value="#C0C0C8"/>
@@ -124,6 +118,15 @@
             <Setter Property="Margin" Value="0,12,0,6"/>
         </Style>
 
+        <Style x:Key="ColorSwatch" TargetType="Border">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Margin" Value="0,0,6,6"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="BorderBrush" Value="#3A3A45"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
     </Window.Resources>
 
     <Grid Margin="16">
@@ -163,33 +166,31 @@
                 </Style>
             </TabControl.Resources>
 
-            <!-- ================= CROSSHAIR TAB ================= -->
+            <!-- ================= ПРИЦЕЛ ================= -->
             <TabItem Header="Прицел">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="14">
-
                         <DockPanel Margin="0,0,0,12">
-                            <TextBlock Text="Включить прицел" FontSize="14" Foreground="#E0E0E0"/>
-                            <ToggleButton x:Name="CrosshairToggle"
-                                          DockPanel.Dock="Right"
-                                          Style="{StaticResource Switch}"
-                                          IsChecked="True"
+                            <TextBlock Text="Включить прицел (Insert)" FontSize="14"
+                                       Foreground="#E0E0E0" VerticalAlignment="Center"/>
+                            <ToggleButton x:Name="CrosshairToggle" DockPanel.Dock="Right"
+                                          Style="{StaticResource Switch}" IsChecked="True"
                                           Click="CrosshairToggle_Click"/>
                         </DockPanel>
 
                         <TextBlock Text="Стиль прицела" Style="{StaticResource SectionHeader}"/>
                         <RadioButton GroupName="CHStyle" Content="Точка (Dot)"
-                                     Style="{StaticResource DarkRadio}"
-                                     Tag="0" Checked="CHStyle_Checked"/>
+                                     Style="{StaticResource DarkRadio}" Tag="0"
+                                     Checked="CHStyle_Checked"/>
                         <RadioButton GroupName="CHStyle" Content="Классический крестик (Cross)"
-                                     Style="{StaticResource DarkRadio}"
-                                     Tag="1" IsChecked="True" Checked="CHStyle_Checked"/>
+                                     Style="{StaticResource DarkRadio}" Tag="1" IsChecked="True"
+                                     Checked="CHStyle_Checked"/>
                         <RadioButton GroupName="CHStyle" Content="Крестик с точкой (Cross + Dot)"
-                                     Style="{StaticResource DarkRadio}"
-                                     Tag="2" Checked="CHStyle_Checked"/>
+                                     Style="{StaticResource DarkRadio}" Tag="2"
+                                     Checked="CHStyle_Checked"/>
                         <RadioButton GroupName="CHStyle" Content="Круг (Circle)"
-                                     Style="{StaticResource DarkRadio}"
-                                     Tag="3" Checked="CHStyle_Checked"/>
+                                     Style="{StaticResource DarkRadio}" Tag="3"
+                                     Checked="CHStyle_Checked"/>
 
                         <TextBlock Text="Параметры" Style="{StaticResource SectionHeader}"/>
 
@@ -204,8 +205,8 @@
                                     Style="{StaticResource DarkSlider}"
                                     Minimum="2" Maximum="40" Value="12"
                                     ValueChanged="SizeSlider_ValueChanged"/>
-                            <TextBlock x:Name="SizeValueText" Grid.Column="2"
-                                       Text="12" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
+                            <TextBlock x:Name="SizeValueText" Grid.Column="2" Text="12"
+                                       Style="{StaticResource Label}" HorizontalAlignment="Right"/>
                         </Grid>
 
                         <Grid Margin="0,4">
@@ -219,8 +220,8 @@
                                     Style="{StaticResource DarkSlider}"
                                     Minimum="1" Maximum="10" Value="2"
                                     ValueChanged="ThicknessSlider_ValueChanged"/>
-                            <TextBlock x:Name="ThicknessValueText" Grid.Column="2"
-                                       Text="2" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
+                            <TextBlock x:Name="ThicknessValueText" Grid.Column="2" Text="2"
+                                       Style="{StaticResource Label}" HorizontalAlignment="Right"/>
                         </Grid>
 
                         <Grid Margin="0,4">
@@ -229,13 +230,13 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="50"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Зазор (Gap)" Style="{StaticResource Label}"/>
+                            <TextBlock Grid.Column="0" Text="Зазор (gap)" Style="{StaticResource Label}"/>
                             <Slider x:Name="GapSlider" Grid.Column="1"
                                     Style="{StaticResource DarkSlider}"
-                                    Minimum="0" Maximum="25" Value="4"
+                                    Minimum="0" Maximum="30" Value="6"
                                     ValueChanged="GapSlider_ValueChanged"/>
-                            <TextBlock x:Name="GapValueText" Grid.Column="2"
-                                       Text="4" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
+                            <TextBlock x:Name="GapValueText" Grid.Column="2" Text="6"
+                                       Style="{StaticResource Label}" HorizontalAlignment="Right"/>
                         </Grid>
 
                         <Grid Margin="0,4">
@@ -247,254 +248,237 @@
                             <TextBlock Grid.Column="0" Text="Прозрачность" Style="{StaticResource Label}"/>
                             <Slider x:Name="OpacitySlider" Grid.Column="1"
                                     Style="{StaticResource DarkSlider}"
-                                    Minimum="10" Maximum="100" Value="100"
+                                    Minimum="0" Maximum="100" Value="100"
                                     ValueChanged="OpacitySlider_ValueChanged"/>
-                            <TextBlock x:Name="OpacityValueText" Grid.Column="2"
-                                       Text="100%" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
+                            <TextBlock x:Name="OpacityValueText" Grid.Column="2" Text="100%"
+                                       Style="{StaticResource Label}" HorizontalAlignment="Right"/>
                         </Grid>
 
                         <TextBlock Text="Цвет прицела" Style="{StaticResource SectionHeader}"/>
-                        <WrapPanel>
-                            <Border Background="#00FF64" Width="34" Height="34" CornerRadius="4"
-                                    Margin="0,0,6,6" Cursor="Hand" BorderBrush="#3A3A45" BorderThickness="1"
-                                    Tag="#00FF64" MouseLeftButtonDown="CrosshairColor_Click"
-                                    ToolTip="Неоновый зеленый"/>
-                            <Border Background="#FF3232" Width="34" Height="34" CornerRadius="4"
-                                    Margin="0,0,6,6" Cursor="Hand" BorderBrush="#3A3A45" BorderThickness="1"
-                                    Tag="#FF3232" MouseLeftButtonDown="CrosshairColor_Click"
-                                    ToolTip="Красный"/>
-                            <Border Background="#00D4FF" Width="34" Height="34" CornerRadius="4"
-                                    Margin="0,0,6,6" Cursor="Hand" BorderBrush="#3A3A45" BorderThickness="1"
-                                    Tag="#00D4FF" MouseLeftButtonDown="CrosshairColor_Click"
-                                    ToolTip="Голубой"/>
-                            <Border Background="#B44CFF" Width="34" Height="34" CornerRadius="4"
-                                    Margin="0,0,6,6" Cursor="Hand" BorderBrush="#3A3A45" BorderThickness="1"
-                                    Tag="#B44CFF" MouseLeftButtonDown="CrosshairColor_Click"
-                                    ToolTip="Фиолетовый"/>
-                            <Border Background="#FFFFFF" Width="34" Height="34" CornerRadius="4"
-                                    Margin="0,0,6,6" Cursor="Hand" BorderBrush="#3A3A45" BorderThickness="1"
-                                    Tag="#FFFFFF" MouseLeftButtonDown="CrosshairColor_Click"
-                                    ToolTip="Белый"/>
-                            <Border Background="#FFEB00" Width="34" Height="34" CornerRadius="4"
-                                    Margin="0,0,6,6" Cursor="Hand" BorderBrush="#3A3A45" BorderThickness="1"
-                                    Tag="#FFEB00" MouseLeftButtonDown="CrosshairColor_Click"
-                                    ToolTip="Желтый"/>
+                        <WrapPanel Margin="0,0,0,8">
+                            <Border Style="{StaticResource ColorSwatch}" Background="#00FF64"
+                                    Tag="#00FF64" ToolTip="#00FF64"
+                                    MouseLeftButtonDown="CrosshairColor_Click"/>
+                            <Border Style="{StaticResource ColorSwatch}" Background="#FF0000"
+                                    Tag="#FF0000" ToolTip="#FF0000"
+                                    MouseLeftButtonDown="CrosshairColor_Click"/>
+                            <Border Style="{StaticResource ColorSwatch}" Background="#00D4FF"
+                                    Tag="#00D4FF" ToolTip="#00D4FF"
+                                    MouseLeftButtonDown="CrosshairColor_Click"/>
+                            <Border Style="{StaticResource ColorSwatch}" Background="#FFFF00"
+                                    Tag="#FFFF00" ToolTip="#FFFF00"
+                                    MouseLeftButtonDown="CrosshairColor_Click"/>
+                            <Border Style="{StaticResource ColorSwatch}" Background="#FF00FF"
+                                    Tag="#FF00FF" ToolTip="#FF00FF"
+                                    MouseLeftButtonDown="CrosshairColor_Click"/>
+                            <Border Style="{StaticResource ColorSwatch}" Background="#FFFFFF"
+                                    Tag="#FFFFFF" ToolTip="#FFFFFF"
+                                    MouseLeftButtonDown="CrosshairColor_Click"/>
+                            <Border Style="{StaticResource ColorSwatch}" Background="#000000"
+                                    Tag="#000000" ToolTip="#000000"
+                                    MouseLeftButtonDown="CrosshairColor_Click"/>
+                            <Border Style="{StaticResource ColorSwatch}" Background="#FF8800"
+                                    Tag="#FF8800" ToolTip="#FF8800"
+                                    MouseLeftButtonDown="CrosshairColor_Click"/>
                         </WrapPanel>
 
-                        <Grid Margin="0,8,0,0">
+                        <Grid Margin="0,4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="HEX:" Style="{StaticResource Label}" Margin="0,0,8,0"/>
+                            <TextBlock Grid.Column="0" Text="HEX:" Style="{StaticResource Label}"
+                                       Margin="0,0,8,0"/>
                             <TextBox x:Name="HexInput" Grid.Column="1"
                                      Style="{StaticResource DarkTextBox}" Text="#00FF64"/>
                             <Button Grid.Column="2" Content="Применить"
                                     Style="{StaticResource DarkButton}"
-                                    Margin="6,0,0,0" Click="ApplyHex_Click"/>
+                                    Click="ApplyHex_Click" Margin="8,0,0,0"/>
                         </Grid>
 
-                        <DockPanel Margin="0,14,0,0">
-                            <TextBlock Text="Черная обводка (Outline)"
-                                       Style="{StaticResource Label}" FontSize="13"/>
+                        <DockPanel Margin="0,12,0,0">
+                            <TextBlock Text="Обводка (контур)" FontSize="13"
+                                       Foreground="#E0E0E0" VerticalAlignment="Center"/>
                             <ToggleButton x:Name="OutlineToggle" DockPanel.Dock="Right"
                                           Style="{StaticResource Switch}"
-                                          IsChecked="True"
                                           Click="OutlineToggle_Click"/>
                         </DockPanel>
-
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
 
-            <!-- ================= SKY TAB ================= -->
-            <TabItem Header="Небо и Оверлей">
+            <!-- ================= НЕБО ================= -->
+            <TabItem Header="Небо">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="14">
-
                         <DockPanel Margin="0,0,0,12">
-                            <TextBlock Text="Включить фильтр неба"
-                                       FontSize="14" Foreground="#E0E0E0"/>
+                            <TextBlock Text="Включить небо" FontSize="14"
+                                       Foreground="#E0E0E0" VerticalAlignment="Center"/>
                             <ToggleButton x:Name="SkyToggle" DockPanel.Dock="Right"
                                           Style="{StaticResource Switch}"
                                           Click="SkyToggle_Click"/>
                         </DockPanel>
 
                         <DockPanel Margin="0,0,0,12">
-                            <TextBlock Text="Умный авто-режим"
-                                       FontSize="14" Foreground="#E0E0E0"/>
+                            <TextBlock Text="Авто-режим (по времени суток)" FontSize="13"
+                                       Foreground="#E0E0E0" VerticalAlignment="Center"/>
                             <ToggleButton x:Name="SkyAutoToggle" DockPanel.Dock="Right"
                                           Style="{StaticResource Switch}"
-                                          IsChecked="True"
                                           Click="SkyAutoToggle_Click"/>
                         </DockPanel>
 
-                        <TextBlock Text="Цвет неба (пресеты)" Style="{StaticResource SectionHeader}"/>
-                        <WrapPanel>
-                            <Border Background="#8B00FF" Width="60" Height="34" CornerRadius="4"
-                                    Margin="0,0,6,6" Cursor="Hand" BorderBrush="#3A3A45" BorderThickness="1"
-                                    Tag="#8B00FF" MouseLeftButtonDown="SkyColor_Click"
-                                    ToolTip="Cyber Violet / Фиолетовый"/>
-                            <Border Background="#0050A0" Width="60" Height="34" CornerRadius="4"
-                                    Margin="0,0,6,6" Cursor="Hand" BorderBrush="#3A3A45" BorderThickness="1"
-                                    Tag="#0050A0" MouseLeftButtonDown="SkyColor_Click"
-                                    ToolTip="Deep Redux Blue / Глубокий синий"/>
-                            <Border Background="#FF7020" Width="60" Height="34" CornerRadius="4"
-                                    Margin="0,0,6,6" Cursor="Hand" BorderBrush="#3A3A45" BorderThickness="1"
-                                    Tag="#FF7020" MouseLeftButtonDown="SkyColor_Click"
-                                    ToolTip="Warm Sunset / Закатный оранжевый"/>
-                            <Border Background="#181860" Width="60" Height="34" CornerRadius="4"
-                                    Margin="0,0,6,6" Cursor="Hand" BorderBrush="#3A3A45" BorderThickness="1"
-                                    Tag="#181860" MouseLeftButtonDown="SkyColor_Click"
-                                    ToolTip="Dark Night / Ночной индиго"/>
-                        </WrapPanel>
+                        <TextBlock Text="Параметры" Style="{StaticResource SectionHeader}"/>
 
-                        <Grid Margin="0,8">
+                        <Grid Margin="0,4">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="150"/>
+                                <ColumnDefinition Width="130"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="50"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="Прозрачность" Style="{StaticResource Label}"/>
                             <Slider x:Name="SkyOpacitySlider" Grid.Column="1"
                                     Style="{StaticResource DarkSlider}"
-                                    Minimum="5" Maximum="65" Value="35"
+                                    Minimum="0" Maximum="100" Value="60"
                                     ValueChanged="SkyOpacitySlider_ValueChanged"/>
-                            <TextBlock x:Name="SkyOpacityText" Grid.Column="2"
-                                       Text="35%" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
+                            <TextBlock x:Name="SkyOpacityText" Grid.Column="2" Text="60%"
+                                       Style="{StaticResource Label}" HorizontalAlignment="Right"/>
                         </Grid>
 
-                        <Grid Margin="0,8">
+                        <Grid Margin="0,4">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="150"/>
+                                <ColumnDefinition Width="130"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="50"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Высота градиента" Style="{StaticResource Label}"/>
+                            <TextBlock Grid.Column="0" Text="Высота" Style="{StaticResource Label}"/>
                             <Slider x:Name="SkyHeightSlider" Grid.Column="1"
                                     Style="{StaticResource DarkSlider}"
-                                    Minimum="10" Maximum="100" Value="35"
+                                    Minimum="0" Maximum="100" Value="15"
                                     ValueChanged="SkyHeightSlider_ValueChanged"/>
-                            <TextBlock x:Name="SkyHeightText" Grid.Column="2"
-                                       Text="35%" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
+                            <TextBlock x:Name="SkyHeightText" Grid.Column="2" Text="15%"
+                                       Style="{StaticResource Label}" HorizontalAlignment="Right"/>
                         </Grid>
 
-                        <TextBlock Margin="0,10,0,0"
-                                   TextWrapping="Wrap"
-                                   Foreground="#808090" FontSize="11"
-                                   Text="При включённом авто-режиме высота градиента подстраивается автоматически по цвету неба. Ручной слайдер высоты активен только при выключенном авто-режиме."/>
-
+                        <TextBlock Text="Цвет неба" Style="{StaticResource SectionHeader}"/>
+                        <WrapPanel Margin="0,0,0,8">
+                            <Border Style="{StaticResource ColorSwatch}" Background="#87CEEB"
+                                    Tag="#87CEEB" ToolTip="День"
+                                    MouseLeftButtonDown="SkyColor_Click"/>
+                            <Border Style="{StaticResource ColorSwatch}" Background="#1E3A5F"
+                                    Tag="#1E3A5F" ToolTip="Ночь"
+                                    MouseLeftButtonDown="SkyColor_Click"/>
+                            <Border Style="{StaticResource ColorSwatch}" Background="#FF6B35"
+                                    Tag="#FF6B35" ToolTip="Закат"
+                                    MouseLeftButtonDown="SkyColor_Click"/>
+                            <Border Style="{StaticResource ColorSwatch}" Background="#4B0082"
+                                    Tag="#4B0082" ToolTip="Сумерки"
+                                    MouseLeftButtonDown="SkyColor_Click"/>
+                            <Border Style="{StaticResource ColorSwatch}" Background="#8B0000"
+                                    Tag="#8B0000" ToolTip="Кровь"
+                                    MouseLeftButtonDown="SkyColor_Click"/>
+                            <Border Style="{StaticResource ColorSwatch}" Background="#0A0A0A"
+                                    Tag="#0A0A0A" ToolTip="Тьма"
+                                    MouseLeftButtonDown="SkyColor_Click"/>
+                        </WrapPanel>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
 
-            <!-- ================= COLOR TAB ================= -->
-            <TabItem Header="Цветокор">
+            <!-- ================= ГАММА ================= -->
+            <TabItem Header="Гамма">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="14">
-
-                        <TextBlock Text="Профили (глобальные горячие клавиши)"
+                        <TextBlock Text="Профили (горячие клавиши F1–F4)"
                                    Style="{StaticResource SectionHeader}"/>
-                        <Button Content="F1 — Дневная карта (Насыщенный Redux)"
-                                Style="{StaticResource DarkButton}"
-                                Margin="0,0,0,4" Click="ProfileDay_Click"/>
-                        <Button Content="F2 — Мотель / Вечер (Высветление теней)"
-                                Style="{StaticResource DarkButton}"
-                                Margin="0,0,0,4" Click="ProfileMotel_Click"/>
-                        <Button Content="F3 — Тёплый закат"
-                                Style="{StaticResource DarkButton}"
-                                Margin="0,0,0,4" Click="ProfileSunset_Click"/>
-                        <Button Content="F4 — Сброс по умолчанию"
-                                Style="{StaticResource DarkButton}"
-                                Margin="0,0,0,4" Click="ProfileReset_Click"/>
+                        <UniformGrid Columns="2" Margin="0,0,0,12">
+                            <Button Content="День (F1)" Style="{StaticResource DarkButton}"
+                                    Click="ProfileDay_Click" Margin="0,0,4,4"/>
+                            <Button Content="Мотель (F2)" Style="{StaticResource DarkButton}"
+                                    Click="ProfileMotel_Click" Margin="4,0,0,4"/>
+                            <Button Content="Закат (F3)" Style="{StaticResource DarkButton}"
+                                    Click="ProfileSunset_Click" Margin="0,0,4,0"/>
+                            <Button Content="Сброс (F4)" Style="{StaticResource DarkButton}"
+                                    Click="ProfileReset_Click" Margin="4,0,0,0"/>
+                        </UniformGrid>
 
-                        <TextBlock Text="Ручная подстройка" Style="{StaticResource SectionHeader}"/>
+                        <TextBlock Text="Ручная настройка"
+                                   Style="{StaticResource SectionHeader}"/>
 
                         <Grid Margin="0,4">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="110"/>
+                                <ColumnDefinition Width="130"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="55"/>
+                                <ColumnDefinition Width="50"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="Яркость" Style="{StaticResource Label}"/>
                             <Slider x:Name="BrightnessSlider" Grid.Column="1"
                                     Style="{StaticResource DarkSlider}"
-                                    Minimum="50" Maximum="150" Value="100"
-                                    ValueChanged="GammaSlider_Changed"/>
-                            <TextBlock x:Name="BrightnessText" Grid.Column="2"
-                                       Text="100%" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
+                                    Minimum="50" Maximum="200" Value="100"
+                                    ValueChanged="GammaSlider_ValueChanged"/>
+                            <TextBlock x:Name="BrightnessText" Grid.Column="2" Text="100%"
+                                       Style="{StaticResource Label}" HorizontalAlignment="Right"/>
                         </Grid>
 
                         <Grid Margin="0,4">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="110"/>
+                                <ColumnDefinition Width="130"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="55"/>
+                                <ColumnDefinition Width="50"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="Контраст" Style="{StaticResource Label}"/>
                             <Slider x:Name="ContrastSlider" Grid.Column="1"
                                     Style="{StaticResource DarkSlider}"
-                                    Minimum="50" Maximum="150" Value="100"
-                                    ValueChanged="GammaSlider_Changed"/>
-                            <TextBlock x:Name="ContrastText" Grid.Column="2"
-                                       Text="100%" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
+                                    Minimum="50" Maximum="200" Value="100"
+                                    ValueChanged="GammaSlider_ValueChanged"/>
+                            <TextBlock x:Name="ContrastText" Grid.Column="2" Text="100%"
+                                       Style="{StaticResource Label}" HorizontalAlignment="Right"/>
                         </Grid>
 
                         <Grid Margin="0,4">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="110"/>
+                                <ColumnDefinition Width="130"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="55"/>
+                                <ColumnDefinition Width="50"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Канал R" Style="{StaticResource Label}"/>
-                            <Slider x:Name="RSlider" Grid.Column="1"
+                            <TextBlock Grid.Column="0" Text="Красный (R)" Style="{StaticResource Label}"/>
+                            <Slider x:Name="RedSlider" Grid.Column="1"
                                     Style="{StaticResource DarkSlider}"
-                                    Minimum="50" Maximum="150" Value="100"
-                                    ValueChanged="GammaSlider_Changed"/>
-                            <TextBlock x:Name="RText" Grid.Column="2"
-                                       Text="100%" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
+                                    Minimum="50" Maximum="200" Value="100"
+                                    ValueChanged="GammaSlider_ValueChanged"/>
+                            <TextBlock x:Name="RedText" Grid.Column="2" Text="100%"
+                                       Style="{StaticResource Label}" HorizontalAlignment="Right"/>
                         </Grid>
 
                         <Grid Margin="0,4">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="110"/>
+                                <ColumnDefinition Width="130"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="55"/>
+                                <ColumnDefinition Width="50"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Канал G" Style="{StaticResource Label}"/>
-                            <Slider x:Name="GSlider" Grid.Column="1"
+                            <TextBlock Grid.Column="0" Text="Зелёный (G)" Style="{StaticResource Label}"/>
+                            <Slider x:Name="GreenSlider" Grid.Column="1"
                                     Style="{StaticResource DarkSlider}"
-                                    Minimum="50" Maximum="150" Value="100"
-                                    ValueChanged="GammaSlider_Changed"/>
-                            <TextBlock x:Name="GText" Grid.Column="2"
-                                       Text="100%" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
+                                    Minimum="50" Maximum="200" Value="100"
+                                    ValueChanged="GammaSlider_ValueChanged"/>
+                            <TextBlock x:Name="GreenText" Grid.Column="2" Text="100%"
+                                       Style="{StaticResource Label}" HorizontalAlignment="Right"/>
                         </Grid>
 
                         <Grid Margin="0,4">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="110"/>
+                                <ColumnDefinition Width="130"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="55"/>
+                                <ColumnDefinition Width="50"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Канал B" Style="{StaticResource Label}"/>
-                            <Slider x:Name="BSlider" Grid.Column="1"
+                            <TextBlock Grid.Column="0" Text="Синий (B)" Style="{StaticResource Label}"/>
+                            <Slider x:Name="BlueSlider" Grid.Column="1"
                                     Style="{StaticResource DarkSlider}"
-                                    Minimum="50" Maximum="150" Value="100"
-                                    ValueChanged="GammaSlider_Changed"/>
-                            <TextBlock x:Name="BText" Grid.Column="2"
-                                       Text="100%" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
+                                    Minimum="50" Maximum="200" Value="100"
+                                    ValueChanged="GammaSlider_ValueChanged"/>
+                            <TextBlock x:Name="BlueText" Grid.Column="2" Text="100%"
+                                       Style="{StaticResource Label}" HorizontalAlignment="Right"/>
                         </Grid>
-
-                        <Button Content="Сбросить цветокор"
-                                Style="{StaticResource DarkButton}"
-                                Margin="0,14,0,0" Click="ProfileReset_Click"/>
-
-                        <TextBlock Margin="0,14,0,0"
-                                   TextWrapping="Wrap"
-                                   Foreground="#808090" FontSize="11"
-                                   Text="Гамма применяется ко всему монитору через стандартный Windows API (SetDeviceGammaRamp). При закрытии программы кривая автоматически сбрасывается в исходное состояние."/>
-
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
