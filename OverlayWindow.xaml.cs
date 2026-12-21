@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -25,7 +26,20 @@ namespace ROBRUNRedux
         [DllImport("user32.dll", SetLastError = true)]
         private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int nIndex);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+
+        private const int SM_CXSCREEN = 0;
+        private const int SM_CYSCREEN = 1;
+
         private readonly DispatcherTimer _skyTimer;
+        private bool _isGameActive = false;
 
         public OverlayWindow()
         {
@@ -35,6 +49,7 @@ namespace ROBRUNRedux
 
             Loaded += (_, __) =>
             {
+                _isGameActive = IsRobRunOrMenuFocused();
                 RedrawCrosshair();
                 ApplySky();
             };
@@ -63,6 +78,26 @@ namespace ROBRUNRedux
             SetWindowLong(hwnd, GWL_EXSTYLE, ex);
         }
 
+        private bool IsRobRunOrMenuFocused()
+        {
+            try
+            {
+                IntPtr fg = GetForegroundWindow();
+                if (fg == IntPtr.Zero) return false;
+
+                var sb = new StringBuilder(256);
+                GetWindowText(fg, sb, sb.Capacity);
+                string title = sb.ToString();
+
+                return title.Contains("ROB RUN", StringComparison.OrdinalIgnoreCase)
+                    || title.Contains("ROBRUN", StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         // ---------- Settings hook ----------
         private void OnSettingsChanged()
         {
@@ -77,7 +112,7 @@ namespace ROBRUNRedux
         private void RedrawCrosshair()
         {
             CrosshairCanvas.Children.Clear();
-            if (!Settings.CrosshairEnabled) return;
+            if (!Settings.CrosshairEnabled || !_isGameActive) return;
 
             double w = CrosshairCanvas.ActualWidth;
             double h = CrosshairCanvas.ActualHeight;
@@ -106,8 +141,7 @@ namespace ROBRUNRedux
             else if (style == 2)
             {
                 DrawCross(cx, cy, size, thickness, gap, color);
-                double dotSize = Math.Max(2.0, thickness * 2.0);
-                DrawDot(cx, cy, dotSize, color);
+                DrawDot(cx, cy, Math.Max(2.0, thickness * 2.0), color);
             }
             else if (style == 3)
             {
@@ -115,14 +149,12 @@ namespace ROBRUNRedux
             }
         }
 
-        private void DrawLine(Canvas canvas, double x1, double y1, double x2, double y2,
-                              double thickness, Color color)
+        private void DrawLine(Canvas canvas, double x1, double y1, double x2, double y2, double thickness, Color color)
         {
             double opacity = color.A / 255.0;
-
             if (Settings.CrosshairOutline)
             {
-                var ol = new Line
+                canvas.Children.Add(new Line
                 {
                     X1 = x1, Y1 = y1, X2 = x2, Y2 = y2,
                     Stroke = Brushes.Black,
@@ -130,26 +162,22 @@ namespace ROBRUNRedux
                     StrokeStartLineCap = PenLineCap.Flat,
                     StrokeEndLineCap = PenLineCap.Flat,
                     Opacity = opacity
-                };
-                canvas.Children.Add(ol);
+                });
             }
-
-            var line = new Line
+            canvas.Children.Add(new Line
             {
                 X1 = x1, Y1 = y1, X2 = x2, Y2 = y2,
                 Stroke = new SolidColorBrush(color),
                 StrokeThickness = thickness,
                 StrokeStartLineCap = PenLineCap.Flat,
                 StrokeEndLineCap = PenLineCap.Flat
-            };
-            canvas.Children.Add(line);
+            });
         }
 
         private void DrawDot(double cx, double cy, double diameter, Color color)
         {
             double r = diameter / 2.0;
             double opacity = color.A / 255.0;
-
             if (Settings.CrosshairOutline)
             {
                 var ol = new Ellipse
@@ -163,7 +191,6 @@ namespace ROBRUNRedux
                 Canvas.SetTop(ol, cy - r - 1.0);
                 CrosshairCanvas.Children.Add(ol);
             }
-
             var dot = new Ellipse
             {
                 Width = diameter,
@@ -175,25 +202,18 @@ namespace ROBRUNRedux
             CrosshairCanvas.Children.Add(dot);
         }
 
-        private void DrawCross(double cx, double cy, double size, double thickness,
-                               double gap, Color color)
+        private void DrawCross(double cx, double cy, double size, double thickness, double gap, Color color)
         {
-            // Up
             DrawLine(CrosshairCanvas, cx, cy - gap - size, cx, cy - gap, thickness, color);
-            // Down
             DrawLine(CrosshairCanvas, cx, cy + gap, cx, cy + gap + size, thickness, color);
-            // Left
             DrawLine(CrosshairCanvas, cx - gap - size, cy, cx - gap, cy, thickness, color);
-            // Right
             DrawLine(CrosshairCanvas, cx + gap, cy, cx + gap + size, cy, thickness, color);
         }
 
-        private void DrawCircle(double cx, double cy, double diameter,
-                                double thickness, Color color)
+        private void DrawCircle(double cx, double cy, double diameter, double thickness, Color color)
         {
             double opacity = color.A / 255.0;
             double outerSize = diameter + thickness;
-
             if (Settings.CrosshairOutline)
             {
                 var ol = new Ellipse
@@ -208,7 +228,6 @@ namespace ROBRUNRedux
                 Canvas.SetTop(ol, cy - outerSize / 2.0 - 1.0);
                 CrosshairCanvas.Children.Add(ol);
             }
-
             var circle = new Ellipse
             {
                 Width = outerSize,
@@ -224,7 +243,7 @@ namespace ROBRUNRedux
         // ---------- Sky gradient ----------
         private void ApplySky()
         {
-            if (!Settings.SkyEnabled)
+            if (!Settings.SkyEnabled || !_isGameActive)
             {
                 SkyStopTop.Color = Colors.Transparent;
                 SkyStopBottom.Color = Colors.Transparent;
@@ -266,12 +285,20 @@ namespace ROBRUNRedux
 
         private void SkyTimer_Tick(object sender, EventArgs e)
         {
-            if (!Settings.SkyEnabled || !Settings.SkyAuto) return;
+            bool activeNow = IsRobRunOrMenuFocused();
+            if (activeNow != _isGameActive)
+            {
+                _isGameActive = activeNow;
+                RedrawCrosshair();
+                ApplySky();
+            }
+
+            if (!_isGameActive || !Settings.SkyEnabled || !Settings.SkyAuto) return;
 
             try
             {
-                int w = (int)SystemParameters.PrimaryScreenWidth;
-                int h = (int)SystemParameters.PrimaryScreenHeight;
+                int w = GetSystemMetrics(SM_CXSCREEN);
+                int h = GetSystemMetrics(SM_CYSCREEN);
                 if (w <= 0 || h <= 0) return;
 
                 int cx = w / 2;
@@ -298,7 +325,9 @@ namespace ROBRUNRedux
         private static bool IsSkyLike(Color c)
         {
             int avg = (c.R + c.G + c.B) / 3;
-            return avg > 100;
+            if (avg <= 110) return false;
+            if (c.B < c.R - 10) return false;
+            return true;
         }
     }
 }
