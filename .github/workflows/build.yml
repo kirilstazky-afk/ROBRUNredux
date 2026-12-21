@@ -13,6 +13,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Convert image to app.ico
+        run: |
+          pip install pillow
+          python -c "from PIL import Image; img = Image.open('file_000000004334821082ee503f3f0b2e80.png').convert('RGBA'); img.save('app.ico', format='ICO', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])"
+
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
         with:
@@ -29,4 +34,3 @@ jobs:
         with:
           name: ROBRUNRedux-Windows-x64
           path: publish/ROBRUNRedux.exe
-
