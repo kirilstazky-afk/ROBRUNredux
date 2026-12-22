@@ -1,355 +1,107 @@
-<Window x:Class="ROBRUNRedux.OverlayWindow"
+<Window x:Class="ROBRUNRedux.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="COSMO REDUX"
-        Width="980"
-        Height="620"
-        Background="Transparent"
-        AllowsTransparency="True"
-        FontSize="13"
-        WindowStyle="None"
-        ResizeMode="CanMinimize"
-        WindowStartupLocation="CenterScreen">
+        Title="ROBRUN REDUX" Height="560" Width="920"
+        Background="{StaticResource BgDark}"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None" AllowsTransparency="True">
+    <Border Background="{StaticResource BgDark}" CornerRadius="10" BorderBrush="#2A2F3A" BorderThickness="1">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="210"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
 
-    <Window.Resources>
+            <!-- Сайдбар -->
+            <Border Background="{StaticResource BgPanel}" CornerRadius="10,0,0,10">
+                <DockPanel Margin="0,16,0,0">
+                    <TextBlock DockPanel.Dock="Top" Text="ROBRUN REDUX"
+                               Foreground="{StaticResource TextMain}" FontWeight="Bold"
+                               FontSize="15" Margin="18,0,0,18"/>
+                    <StackPanel>
+                        <RadioButton Style="{StaticResource NavButton}" Content="Небо и облака" GroupName="Nav" IsChecked="True"/>
+                        <RadioButton Style="{StaticResource NavButton}" Content="Цвет и гамма" GroupName="Nav"/>
+                        <RadioButton Style="{StaticResource NavButton}" Content="FPS и рендер" GroupName="Nav"/>
+                        <RadioButton Style="{StaticResource NavButton}" Content="Звук" GroupName="Nav"/>
+                        <RadioButton Style="{StaticResource NavButton}" Content="Настройки" GroupName="Nav"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
 
-        <Style TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#F0F0F0"/>
-            <Setter Property="Margin" Value="0,4"/>
-        </Style>
+            <!-- Контент -->
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="20">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
 
-        <Style TargetType="CheckBox">
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="Margin" Value="0,8"/>
-            <Setter Property="Cursor" Value="Hand"/>
-        </Style>
+                    <!-- Левая колонка -->
+                    <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                        <TextBlock Text="НЕБО" Foreground="{StaticResource TextMuted}" FontSize="11" Margin="0,0,0,8"/>
 
-        <Style TargetType="RadioButton">
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="Margin" Value="0,5"/>
-        </Style>
-
-        <Style TargetType="Button">
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="Background" Value="#2A2D36"/>
-            <Setter Property="Padding" Value="10,9"/>
-            <Setter Property="Margin" Value="3"/>
-            <Setter Property="Cursor" Value="Hand"/>
-        </Style>
-
-        <Style TargetType="Slider">
-            <Setter Property="Foreground" Value="#2F6BFF"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
-
-        <Style x:Key="Swatch" TargetType="Border">
-            <Setter Property="Width" Value="28"/>
-            <Setter Property="Height" Value="28"/>
-            <Setter Property="CornerRadius" Value="14"/>
-            <Setter Property="Margin" Value="0,8,8,0"/>
-            <Setter Property="BorderBrush" Value="#777"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Cursor" Value="Hand"/>
-        </Style>
-
-        <Style TargetType="TabItem">
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="Padding" Value="12,10"/>
-            <Setter Property="Margin" Value="3"/>
-        </Style>
-
-    </Window.Resources>
-
-    <Border CornerRadius="10"
-            BorderThickness="1"
-            BorderBrush="#2C2F38"
-            Background="#1B1D23">
-
-        <DockPanel>
-
-            <!-- HEADER -->
-            <DockPanel DockPanel.Dock="Top"
-                       Background="#1B1D23"
-                       MouseLeftButtonDown="Header_MouseDown">
-
-                <Button DockPanel.Dock="Right"
-                        Content="✕"
-                        Width="36"
-                        Click="Close_Click"/>
-
-                <Button DockPanel.Dock="Right"
-                        Content="—"
-                        Width="36"
-                        Click="Minimize_Click"/>
-
-                <TextBlock Text="COSMO REDUX"
-                           FontSize="20"
-                           FontWeight="Bold"
-                           Foreground="#2F6BFF"
-                           Margin="18,14"/>
-
-            </DockPanel>
-
-            <!-- FOOTER -->
-            <TextBlock DockPanel.Dock="Bottom"
-                       Text="Insert / Home: меню   •   F8: небо вкл/выкл"
-                       Margin="12,6"/>
-
-            <!-- PREVIEW -->
-            <Grid>
-
-                <Image x:Name="SkyImage"
-                       Stretch="Fill"
-                       IsHitTestVisible="False"
-                       Visibility="Collapsed"/>
-
-                <Canvas x:Name="CrosshairCanvas"
-                        Background="Transparent"
-                        IsHitTestVisible="False"/>
-
-                <!-- TABS -->
-                <TabControl TabStripPlacement="Left"
-                            Background="Transparent"
-                            BorderThickness="0">
-
-                    <TabItem Header="Главная">
-                        <ScrollViewer>
-                            <Border Margin="12,4" Padding="18"
-                                    CornerRadius="14"
-                                    Background="#21242B">
+                        <Border Style="{StaticResource Card}">
+                            <DockPanel>
                                 <StackPanel>
-
-                                    <TextBlock Text="Пресеты неба и цвета"/>
-
-                                    <UniformGrid Columns="4">
-                                        <Button Content="Выкл" Click="PresetOff_Click"/>
-                                        <Button Content="Ночь" Click="PresetNight_Click"/>
-                                        <Button Content="Закат" Click="PresetSunset_Click"/>
-                                        <Button Content="Ясно" Click="PresetClear_Click"/>
-                                    </UniformGrid>
-
-                                    <CheckBox x:Name="CrosshairToggle"
-                                              Content="Прицел"
-                                              Click="CrosshairToggle_Click"/>
-
+                                    <TextBlock Text="Кастомное ночное небо" Foreground="{StaticResource TextMain}"/>
+                                    <TextBlock Text="Только косметика, без перекрытия объектов" Foreground="{StaticResource TextMuted}" FontSize="11"/>
                                 </StackPanel>
-                            </Border>
-                        </ScrollViewer>
-                    </TabItem>
+                                <CheckBox x:Name="ChkSky" DockPanel.Dock="Right" IsChecked="True" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Border>
 
-                    <TabItem Header="Прицел">
-                        <ScrollViewer>
-                            <Border Margin="12,4" Padding="18"
-                                    CornerRadius="14"
-                                    Background="#21242B">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Плотность облаков" Foreground="{StaticResource TextMain}"/>
+                                <Slider x:Name="SldCloud" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="100" Value="45"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Скорость параллакса" Foreground="{StaticResource TextMain}"/>
+                                <Slider x:Name="SldParallax" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="100" Value="25"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Правая колонка -->
+                    <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                        <TextBlock Text="ЦВЕТ И ПРОИЗВОДИТЕЛЬНОСТЬ" Foreground="{StaticResource TextMuted}" FontSize="11" Margin="0,0,0,8"/>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Мягкое ночное затемнение (гамма)" Foreground="{StaticResource TextMain}"/>
+                                <Slider x:Name="SldGamma" Style="{StaticResource ModernSlider}" Minimum="70" Maximum="100" Value="88"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Сдвиг в холодный баланс" Foreground="{StaticResource TextMain}"/>
+                                <Slider x:Name="SldBlue" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="30" Value="8"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Лимит FPS оверлея (небо)" Foreground="{StaticResource TextMain}"/>
+                                <Slider x:Name="SldOverlayFps" Style="{StaticResource ModernSlider}" Minimum="15" Maximum="60" Value="30"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <DockPanel>
                                 <StackPanel>
-
-                                    <RadioButton GroupName="CH" Tag="0"
-                                                 Content="Точка"
-                                                 Checked="CHStyle_Checked"/>
-
-                                    <RadioButton GroupName="CH" Tag="1"
-                                                 Content="Крестик"
-                                                 IsChecked="True"
-                                                 Checked="CHStyle_Checked"/>
-
-                                    <RadioButton GroupName="CH" Tag="2"
-                                                 Content="Крестик + точка"
-                                                 Checked="CHStyle_Checked"/>
-
-                                    <RadioButton GroupName="CH" Tag="3"
-                                                 Content="Круг"
-                                                 Checked="CHStyle_Checked"/>
-
-                                    <TextBlock Text="Размер"/>
-                                    <Slider x:Name="SizeSlider"
-                                            Minimum="2" Maximum="40"
-                                            Value="12"
-                                            ValueChanged="SizeSlider_ValueChanged"/>
-
-                                    <TextBlock x:Name="SizeText" Text="12"/>
-
-                                    <TextBlock Text="Толщина"/>
-                                    <Slider x:Name="ThicknessSlider"
-                                            Minimum="1" Maximum="10"
-                                            Value="2"
-                                            ValueChanged="ThicknessSlider_ValueChanged"/>
-
-                                    <TextBlock x:Name="ThicknessText" Text="2"/>
-
-                                    <TextBlock Text="Зазор"/>
-                                    <Slider x:Name="GapSlider"
-                                            Minimum="0" Maximum="30"
-                                            Value="6"
-                                            ValueChanged="GapSlider_ValueChanged"/>
-
-                                    <TextBlock x:Name="GapText" Text="6"/>
-
-                                    <TextBlock Text="Видимость"/>
-                                    <Slider x:Name="OpacitySlider"
-                                            Minimum="0" Maximum="100"
-                                            Value="100"
-                                            ValueChanged="OpacitySlider_ValueChanged"/>
-
-                                    <TextBlock x:Name="OpacityText" Text="100"/>
-
-                                    <CheckBox x:Name="OutlineToggle"
-                                              Content="Обводка"
-                                              Click="OutlineToggle_Click"/>
-
-                                    <WrapPanel>
-                                        <Border Background="#00FF64" Tag="#00FF64" Style="{StaticResource Swatch}" MouseLeftButtonDown="CrosshairColor_Click"/>
-                                        <Border Background="#FF0000" Tag="#FF0000" Style="{StaticResource Swatch}" MouseLeftButtonDown="CrosshairColor_Click"/>
-                                        <Border Background="#2F6BFF" Tag="#2F6BFF" Style="{StaticResource Swatch}" MouseLeftButtonDown="CrosshairColor_Click"/>
-                                        <Border Background="#FFFF00" Tag="#FFFF00" Style="{StaticResource Swatch}" MouseLeftButtonDown="CrosshairColor_Click"/>
-                                        <Border Background="#FF00FF" Tag="#FF00FF" Style="{StaticResource Swatch}" MouseLeftButtonDown="CrosshairColor_Click"/>
-                                        <Border Background="#FFFFFF" Tag="#FFFFFF" Style="{StaticResource Swatch}" MouseLeftButtonDown="CrosshairColor_Click"/>
-                                    </WrapPanel>
-
+                                    <TextBlock Text="Приглушать внешний звук" Foreground="{StaticResource TextMain}"/>
+                                    <TextBlock Text="Только музыка/дискорд, не звуки игры" Foreground="{StaticResource TextMuted}" FontSize="11"/>
                                 </StackPanel>
-                            </Border>
-                        </ScrollViewer>
-                    </TabItem>
-
-                    <TabItem Header="Небо">
-                        <ScrollViewer>
-                            <Border Margin="12,4" Padding="18"
-                                    CornerRadius="14"
-                                    Background="#21242B">
-                                <StackPanel>
-
-                                    <CheckBox x:Name="SkyToggle"
-                                              Content="Включить небо"
-                                              Click="SkyToggle_Click"/>
-
-                                    <CheckBox x:Name="SkyAutoToggle"
-                                              Content="Авто-высота"
-                                              Click="SkyAutoToggle_Click"/>
-
-                                    <TextBlock Text="Прозрачность"/>
-
-                                    <Slider x:Name="SkyOpacitySlider"
-                                            Minimum="0" Maximum="100"
-                                            Value="90"
-                                            ValueChanged="SkyOpacitySlider_ValueChanged"/>
-
-                                    <TextBlock x:Name="SkyOpacityText" Text="70"/>
-
-                                    <TextBlock Text="Высота"/>
-
-                                    <Slider x:Name="SkyHeightSlider"
-                                            Minimum="10" Maximum="95"
-                                            Value="75"
-                                            ValueChanged="SkyHeightSlider_ValueChanged"/>
-
-                                    <TextBlock x:Name="SkyHeightText" Text="75"/>
-
-                                    <WrapPanel>
-                                        <Border Background="#A00010" Tag="#A00010" Style="{StaticResource Swatch}" MouseLeftButtonDown="SkyColor_Click"/>
-                                        <Border Background="#4B0082" Tag="#4B0082" Style="{StaticResource Swatch}" MouseLeftButtonDown="SkyColor_Click"/>
-                                        <Border Background="#050505" Tag="#050505" Style="{StaticResource Swatch}" MouseLeftButtonDown="SkyColor_Click"/>
-                                        <Border Background="#87CEEB" Tag="#87CEEB" Style="{StaticResource Swatch}" MouseLeftButtonDown="SkyColor_Click"/>
-                                        <Border Background="#1E3A5F" Tag="#1E3A5F" Style="{StaticResource Swatch}" MouseLeftButtonDown="SkyColor_Click"/>
-                                        <Border Background="#FF6B35" Tag="#FF6B35" Style="{StaticResource Swatch}" MouseLeftButtonDown="SkyColor_Click"/>
-                                    </WrapPanel>
-
-                                </StackPanel>
-                            </Border>
-                        </ScrollViewer>
-                    </TabItem>
-
-                    <TabItem Header="Экран">
-                        <ScrollViewer>
-                            <Border Margin="12,4" Padding="18"
-                                    CornerRadius="14"
-                                    Background="#21242B">
-                                <StackPanel>
-
-                                    <UniformGrid Columns="4">
-                                        <Button Content="День" Click="ProfileDay_Click"/>
-                                        <Button Content="Мотель" Click="ProfileMotel_Click"/>
-                                        <Button Content="Закат" Click="ProfileSunset_Click"/>
-                                        <Button Content="Сброс" Click="ProfileReset_Click"/>
-                                    </UniformGrid>
-
-                                    <TextBlock Text="Яркость"/>
-                                    <Slider x:Name="BrightnessSlider" Minimum="50" Maximum="150" Value="100" ValueChanged="GammaSlider_ValueChanged"/>
-                                    <TextBlock x:Name="BrightnessText" Text="100"/>
-
-                                    <TextBlock Text="Контраст"/>
-                                    <Slider x:Name="ContrastSlider" Minimum="50" Maximum="150" Value="100" ValueChanged="GammaSlider_ValueChanged"/>
-                                    <TextBlock x:Name="ContrastText" Text="100"/>
-
-                                    <TextBlock Text="Красный"/>
-                                    <Slider x:Name="RedSlider" Minimum="50" Maximum="150" Value="100" ValueChanged="GammaSlider_ValueChanged"/>
-                                    <TextBlock x:Name="RedText" Text="100"/>
-
-                                    <TextBlock Text="Зелёный"/>
-                                    <Slider x:Name="GreenSlider" Minimum="50" Maximum="150" Value="100" ValueChanged="GammaSlider_ValueChanged"/>
-                                    <TextBlock x:Name="GreenText" Text="100"/>
-
-                                    <TextBlock Text="Синий"/>
-                                    <Slider x:Name="BlueSlider" Minimum="50" Maximum="150" Value="100" ValueChanged="GammaSlider_ValueChanged"/>
-                                    <TextBlock x:Name="BlueText" Text="100"/>
-
-                                </StackPanel>
-                            </Border>
-                        </ScrollViewer>
-                    </TabItem>
-
-                    <TabItem Header="Звуки">
-                        <ScrollViewer>
-                            <Border Margin="12,4" Padding="18"
-                                    CornerRadius="14"
-                                    Background="#21242B">
-                                <StackPanel>
-
-                                    <RadioButton x:Name="SoundDefaultRadio"
-                                                 GroupName="Snd"
-                                                 Content="Обычные"
-                                                 IsChecked="True"
-                                                 Checked="SoundRadio_Checked"/>
-
-                                    <RadioButton x:Name="SoundReduxRadio"
-                                                 GroupName="Snd"
-                                                 Content="С глушителем"
-                                                 Checked="SoundRadio_Checked"/>
-
-                                    <Button Content="Прослушать"
-                                            Click="PlaySoundPreview_Click"/>
-
-                                </StackPanel>
-                            </Border>
-                        </ScrollViewer>
-                    </TabItem>
-
-                    <TabItem Header="FPS и утилиты">
-                        <ScrollViewer>
-                            <Border Margin="12,4" Padding="18"
-                                    CornerRadius="14"
-                                    Background="#21242B">
-                                <StackPanel>
-
-                                    <CheckBox x:Name="FpsBoostToggle"
-                                              Content="FPS буст"
-                                              Click="FpsBoostToggle_Click"/>
-
-                                    <Button Content="Найти ROB RUN"
-                                            Click="FindGame_Click"/>
-
-                                    <TextBlock x:Name="UtilStatus"
-                                               Text="Готово"/>
-
-                                </StackPanel>
-                            </Border>
-                        </ScrollViewer>
-                    </TabItem>
-
-                </TabControl>
-            </Grid>
-        </DockPanel>
+                                <CheckBox x:Name="ChkDuck" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
     </Border>
 </Window>
-
-
-
