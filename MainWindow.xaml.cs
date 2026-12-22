@@ -36,7 +36,7 @@ namespace ROBRUNRedux
             _fpsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
             _fpsTimer.Tick += (_, _) =>
             {
-                LblFps.Text = _overlay != null ? $"Overlay FPS: {_overlay.CurrentOverlayFps}" : "Overlay FPS: --";
+                LblFps.Text = _overlay != null ? "Overlay FPS: " + _overlay.CurrentOverlayFps : "Overlay FPS: --";
             };
             _fpsTimer.Start();
         }
@@ -209,25 +209,25 @@ namespace ROBRUNRedux
 
         private void UpdateLabels()
         {
-            if (LblSkyOpacity != null) LblSkyOpacity.Text = $"{(int)SldSkyOpacity.Value}%";
-            if (LblCloudDensity != null) LblCloudDensity.Text = $"{(int)SldCloudDensity.Value}%";
-            if (LblParallax != null) LblParallax.Text = $"{(int)SldParallax.Value}%";
-            if (LblGamma != null) LblGamma.Text = $"{(int)SldGamma.Value}%";
-            if (LblBlueShift != null) LblBlueShift.Text = $"{(int)SldBlueShift.Value}%";
-            if (LblMaskStrength != null) LblMaskStrength.Text = $"{(int)SldMaskStrength.Value}%";
-            if (LblOverlayFps != null) LblOverlayFps.Text = $"{(int)SldOverlayFps.Value}";
-            if (LblRenderScale != null) LblRenderScale.Text = $"1/{(int)SldRenderScale.Value}";
-            if (LblExternalVol != null) LblExternalVol.Text = $"{(int)SldExternalVol.Value}%";
-            if (LblTracerThick != null) LblTracerThick.Text = $"{SldTracerThick.Value:F1}";
-            if (LblTracerTrail != null) LblTracerTrail.Text = $"{(int)SldTracerTrail.Value}";
-            if (LblTracerInterval != null) LblTracerInterval.Text = $"{(int)SldTracerInterval.Value}";
-            if (LblCHSize != null) LblCHSize.Text = $"{SldCHSize.Value:F1}";
-            if (LblCHThickness != null) LblCHThickness.Text = $"{SldCHThickness.Value:F1}";
-            if (LblCHGap != null) LblCHGap.Text = $"{SldCHGap.Value:F1}";
-            if (LblCHDot != null) LblCHDot.Text = $"{SldCHDot.Value:F1}";
-            if (LblCHOpacity != null) LblCHOpacity.Text = $"{(int)SldCHOpacity.Value}%";
-            if (LblCHOffsetX != null) LblCHOffsetX.Text = $"{(int)SldCHOffsetX.Value}";
-            if (LblCHOffsetY != null) LblCHOffsetY.Text = $"{(int)SldCHOffsetY.Value}";
+            if (LblSkyOpacity != null) LblSkyOpacity.Text = ((int)SldSkyOpacity.Value).ToString() + "%";
+            if (LblCloudDensity != null) LblCloudDensity.Text = ((int)SldCloudDensity.Value).ToString() + "%";
+            if (LblParallax != null) LblParallax.Text = ((int)SldParallax.Value).ToString() + "%";
+            if (LblGamma != null) LblGamma.Text = ((int)SldGamma.Value).ToString() + "%";
+            if (LblBlueShift != null) LblBlueShift.Text = ((int)SldBlueShift.Value).ToString() + "%";
+            if (LblMaskStrength != null) LblMaskStrength.Text = ((int)SldMaskStrength.Value).ToString() + "%";
+            if (LblOverlayFps != null) LblOverlayFps.Text = ((int)SldOverlayFps.Value).ToString();
+            if (LblRenderScale != null) LblRenderScale.Text = "1/" + ((int)SldRenderScale.Value).ToString();
+            if (LblExternalVol != null) LblExternalVol.Text = ((int)SldExternalVol.Value).ToString() + "%";
+            if (LblTracerThick != null) LblTracerThick.Text = SldTracerThick.Value.ToString("F1");
+            if (LblTracerTrail != null) LblTracerTrail.Text = ((int)SldTracerTrail.Value).ToString();
+            if (LblTracerInterval != null) LblTracerInterval.Text = ((int)SldTracerInterval.Value).ToString();
+            if (LblCHSize != null) LblCHSize.Text = SldCHSize.Value.ToString("F1");
+            if (LblCHThickness != null) LblCHThickness.Text = SldCHThickness.Value.ToString("F1");
+            if (LblCHGap != null) LblCHGap.Text = SldCHGap.Value.ToString("F1");
+            if (LblCHDot != null) LblCHDot.Text = SldCHDot.Value.ToString("F1");
+            if (LblCHOpacity != null) LblCHOpacity.Text = ((int)SldCHOpacity.Value).ToString() + "%";
+            if (LblCHOffsetX != null) LblCHOffsetX.Text = ((int)SldCHOffsetX.Value).ToString();
+            if (LblCHOffsetY != null) LblCHOffsetY.Text = ((int)SldCHOffsetY.Value).ToString();
         }
 
         private void LoadSettings()
@@ -400,7 +400,8 @@ namespace ROBRUNRedux
 
         private void BtnLaunchGame_Click(object sender, RoutedEventArgs e)
         {
-            if (GameLauncher.LaunchOrFocus(out string msg))
+            string msg;
+            if (GameLauncher.LaunchOrFocus(out msg))
             {
                 LblStatus.Text = msg;
             }
