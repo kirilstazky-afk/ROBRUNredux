@@ -11,10 +11,21 @@ namespace ROBRUNRedux
     public static class AudioDucker
     {
         [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CursorInfo info);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct CursorInfo { public int Size, Flags; public IntPtr Cursor; public int X, Y; }
+
+        // курсор виден = открыто меню или инвентарь, там не стреляем
+        static bool CursorVisible()
+        {
+            var info = new CursorInfo { Size = Marshal.SizeOf<CursorInfo>() };
+            return GetCursorInfo(ref info) && (info.Flags & 1) != 0;
+        }
 
         static SoundPlayer[] _sounds;
         static DispatcherTimer _timer;
-        static int _weapon;
+        static int _weapon = -1; // -1: оружие не в руках
         static bool _wasDown;
         static long _last;
 
@@ -34,14 +45,17 @@ namespace ROBRUNRedux
 
         static void Tick()
         {
-            for (int i = 0; i < 3; i++)
-                if (GetAsyncKeyState(0x31 + i) < 0) _weapon = i;
+            // слоты игры: 1 автомат, 2 пистолет, 3-6 предметы (без звука)
+            if (GetAsyncKeyState(0x31) < 0) _weapon = 2;
+            if (GetAsyncKeyState(0x32) < 0) _weapon = 0;
+            for (int key = 0x33; key <= 0x36; key++)
+                if (GetAsyncKeyState(key) < 0) _weapon = -1;
 
             bool down = GetAsyncKeyState(0x01) < 0;
             bool shoot = down && (!_wasDown || (_weapon == 2 && Environment.TickCount64 - _last >= 110));
             _wasDown = down;
 
-            if (shoot && Settings.SoundReduxEnabled && GameDetector.IsGameActive())
+            if (shoot && _weapon >= 0 && !CursorVisible() && Settings.SoundReduxEnabled && GameDetector.IsGameActive())
             {
                 _last = Environment.TickCount64;
                 _sounds[_weapon].Play();
@@ -67,7 +81,8 @@ namespace ROBRUNRedux
                 double t = i / (double)rate;
                 noise += soft * (random.NextDouble() * 2 - 1 - noise); // приглушённый "пшик"
                 double v = noise * 1.6 * Math.Exp(-t * decay)
-                         + 0.6 * Math.Sin(2 * Math.PI * bass * t) * Math.Exp(-t * decay * 1.5);
+                         + 0.6 * Math.Sin(2 * Math.PI * bass * t) * Math.Exp(-t * decay * 1.5)
+                         + (random.NextDouble() - 0.5) * Math.Exp(-t * 500); // щелчок затвора
                 double fade = Math.Min(1, Math.Min(t / 0.002, (seconds - t) / 0.01));
                 w.Write((short)(Math.Clamp(v * fade * volume, -1, 1) * 32767));
             }
@@ -77,7 +92,7 @@ namespace ROBRUNRedux
             return player;
         }
 
-        public static void PlayRedux() => _sounds?[_weapon].Play();
+        public static void PlayRedux() => _sounds?[Math.Max(0, _weapon)].Play();
         public static void PlayDefault() => SystemSounds.Asterisk.Play();
         public static void Shutdown() => _timer?.Stop();
     }
