@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using NAudio.CoreAudioApi;
 
 namespace ROBRUNRedux
@@ -9,21 +8,18 @@ namespace ROBRUNRedux
     public class AudioDucker : IDisposable
     {
         private readonly MMDeviceEnumerator _enumerator = new MMDeviceEnumerator();
-        private readonly HashSet<string> _excludedProcessNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        private readonly HashSet<string> _excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "ROBRUN", "RobRun", "ROBRUN-Win64-Shipping", "ROBRUNClient", "RobRunClient",
-            "ROBRUNRedux", "Cosmo Redux"
+            "ROBRUNRedux"
         };
 
-        private float _lastVolume = 1.0f;
         private bool _disposed;
 
         public void SetExternalAppsVolume(float volume)
         {
             if (_disposed) return;
-
             volume = Math.Clamp(volume, 0.05f, 1.0f);
-            _lastVolume = volume;
 
             try
             {
@@ -35,26 +31,18 @@ namespace ROBRUNRedux
                     using var session = sessions[i];
                     try
                     {
-                        // Пропускаем системные и нашу игру
                         if (session.IsSystemSoundsSession) continue;
 
-                        string processName = GetProcessName(session);
-                        if (string.IsNullOrEmpty(processName)) continue;
-                        if (_excludedProcessNames.Contains(processName)) continue;
+                        string name = GetProcessName(session);
+                        if (string.IsNullOrEmpty(name) || _excluded.Contains(name))
+                            continue;
 
-                        // Duck только внешние приложения (Discord, браузер, Spotify и т.д.)
                         session.SimpleAudioVolume.Volume = volume;
                     }
-                    catch
-                    {
-                        // Некоторые сессии могут быть недоступны — игнорируем
-                    }
+                    catch { }
                 }
             }
-            catch
-            {
-                // Если CoreAudio недоступен — просто ничего не делаем
-            }
+            catch { }
         }
 
         private static string GetProcessName(AudioSessionControl session)
@@ -63,9 +51,8 @@ namespace ROBRUNRedux
             {
                 uint pid = session.GetProcessID;
                 if (pid == 0) return null;
-
-                using var process = Process.GetProcessById((int)pid);
-                return process.ProcessName;
+                using var p = Process.GetProcessById((int)pid);
+                return p.ProcessName;
             }
             catch
             {
@@ -77,14 +64,7 @@ namespace ROBRUNRedux
         {
             if (_disposed) return;
             _disposed = true;
-
-            // Восстанавливаем громкость при закрытии
-            try
-            {
-                SetExternalAppsVolume(1.0f);
-            }
-            catch { }
-
+            try { SetExternalAppsVolume(1.0f); } catch { }
             _enumerator?.Dispose();
         }
     }
