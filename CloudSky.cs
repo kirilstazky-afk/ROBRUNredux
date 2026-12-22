@@ -1,164 +1,179 @@
 using System;
+using System.Windows.Media;
 
 namespace ROBRUNRedux
 {
     public class CloudSky
     {
-        private static readonly int[] Bayer4 =
+        private readonly Random _rng = new Random(42);
+        private readonly float[] _starX;
+        private readonly float[] _starY;
+        private readonly float[] _starBright;
+
+        public CloudSky()
         {
-             0,  8,  2, 10,
-            12,  4, 14,  6,
-             3, 11,  1,  9,
-            15,  7, 13,  5
-        };
+            const int starCount = 180;
+            _starX = new float[starCount];
+            _starY = new float[starCount];
+            _starBright = new float[starCount];
 
-        public void Render(
-            byte[] outBuffer,
-            byte[] mask,
-            int w,
-            int h,
-            float time,
-            AppSettings settings,
-            (byte R, byte G, byte B) avgSky)
-        {
-            float cloudDensity = (float)(settings.CloudDensity / 100.0);
-            float parallax = (float)(settings.ParallaxSpeed / 100.0);
-            float horizonY = (float)(settings.SkyMaxScreenRatio * 0.75);
-
-            // Базовая палитра ночного/сумеречного неба
-            float zenR = 6, zenG = 16, zenB = 31;
-            float midR = 23, midG = 51, midB = 94;
-            float horR = 59, horG = 95, horB = 138;
-
-            for (int y = 0; y < h; y++)
+            for (int i = 0; i < starCount; i++)
             {
-                float ty = Math.Clamp(y / (h * horizonY), 0f, 1f);
+                _starX[i] = (float)_rng.NextDouble();
+                _starY[i] = (float)(_rng.NextDouble() * 0.55);
+                _starBright[i] = 0.3f + (float)_rng.NextDouble() * 0.7f;
+            }
+        }
 
-                for (int x = 0; x < w; x++)
+        public void Render(byte[] frameBuffer, byte[] maskBuffer, int width, int height,
+            double elapsedSeconds, AppSettings settings, Color avgSkyColor)
+        {
+            if (frameBuffer == null || maskBuffer == null) return;
+
+            Array.Clear(frameBuffer, 0, frameBuffer.Length);
+
+            float opacity = (float)Math.Clamp(settings.SkyOpacity / 100.0, 0.0, 1.0);
+            if (opacity < 0.01f) return;
+
+            int preset = settings.SkyPreset;
+            byte baseR, baseG, baseB;
+
+            if (preset == 1) // Lava
+            {
+                baseR = 90; baseG = 25; baseB = 10;
+            }
+            else if (preset == 2) // Purple
+            {
+                baseR = 40; baseG = 15; baseB = 80;
+            }
+            else // Cosmo Night
+            {
+                baseR = 12; baseG = 22; baseB = 55;
+            }
+
+            // Подмешиваем средний цвет неба
+            baseR = (byte)((baseR * 3 + avgSkyColor.R) / 4);
+            baseG = (byte)((baseG * 3 + avgSkyColor.G) / 4);
+            baseB = (byte)((baseB * 3 + avgSkyColor.B) / 4);
+
+            float cloudDensity = (float)Math.Clamp(settings.CloudDensity / 100.0, 0.0, 1.0);
+            float parallax = (float)(settings.ParallaxSpeed / 100.0) * 0.15f;
+            float time = (float)elapsedSeconds;
+
+            bool enableClouds = settings.EnableClouds;
+            bool enableStars = settings.EnableStars;
+
+            int skyMaxY = (int)(height * Math.Clamp(settings.SkyMaxScreenRatio, 0.3, 0.85));
+
+            for (int y = 0; y < height; y++)
+            {
+                if (y > skyMaxY) break;
+
+                float ny = (float)y / height;
+                float fade = 1f - ny * 1.4f;
+                if (fade < 0) fade = 0;
+
+                for (int x = 0; x < width; x++)
                 {
-                    int idx = y * w + x;
-                    byte a = mask[idx];
-                    int o = idx * 4;
+                    int mi = y * width + x;
+                    byte mask = mi < maskBuffer.Length ? maskBuffer[mi] : (byte)0;
+                    if (mask < 8) continue;
 
-                    if (a == 0)
+                    float maskF = mask / 255f;
+                    float a = opacity * fade * maskF;
+                    if (a < 0.01f) continue;
+
+                    float nx = (float)x / width;
+
+                    // Базовый цвет неба с градиентом
+                    float grad = 1f - ny * 0.6f;
+                    byte r = (byte)(baseR * grad);
+                    byte g = (byte)(baseG * grad);
+                    byte b = (byte)(baseB * grad);
+
+                    // Простые облака (value noise-ish)
+                    if (enableClouds && cloudDensity > 0.05f)
                     {
-                        outBuffer[o] = 0;
-                        outBuffer[o + 1] = 0;
-                        outBuffer[o + 2] = 0;
-                        outBuffer[o + 3] = 0;
-                        continue;
+                        float cx = nx * 4f + time * parallax;
+                        float cy = ny * 3f + time * parallax * 0.3f;
+                        float n = Noise(cx, cy) * 0.6f + Noise(cx * 2.1f, cy * 2.1f) * 0.4f;
+                        n = (n - 0.35f) * cloudDensity * 2.2f;
+                        if (n > 0)
+                        {
+                            float cloud = Math.Clamp(n, 0, 1) * 0.55f * fade;
+                            r = (byte)Math.Clamp(r + cloud * 40, 0, 255);
+                            g = (byte)Math.Clamp(g + cloud * 45, 0, 255);
+                            b = (byte)Math.Clamp(b + cloud * 55, 0, 255);
+                            a = Math.Clamp(a + cloud * 0.25f, 0, 1);
+                        }
                     }
 
-                    // Градиент зенит -> горизонт
-                    float r, g, b;
-                    if (ty < 0.5f)
-                    {
-                        float t = ty * 2f;
-                        r = Lerp(zenR, midR, t);
-                        g = Lerp(zenG, midG, t);
-                        b = Lerp(zenB, midB, t);
-                    }
-                    else
-                    {
-                        float t = (ty - 0.5f) * 2f;
-                        r = Lerp(midR, horR, t);
-                        g = Lerp(midG, horG, t);
-                        b = Lerp(midB, horB, t);
-                    }
+                    int pi = mi * 4;
+                    if (pi + 3 >= frameBuffer.Length) continue;
 
-                    // Процедурные облака (2 слоя fBm)
-                    float aspect = (float)w / h;
-                    float nx = (x / (float)w) * aspect;
-                    float ny = y / (float)h;
+                    byte alpha = (byte)(a * 255);
+                    // Premultiplied BGRA
+                    frameBuffer[pi] = (byte)(b * a);
+                    frameBuffer[pi + 1] = (byte)(g * a);
+                    frameBuffer[pi + 2] = (byte)(r * a);
+                    frameBuffer[pi + 3] = alpha;
+                }
+            }
 
-                    float n1 = Fbm(nx * 2.2f + time * 0.002f * parallax, ny * 2.2f);
-                    float n2 = Fbm(nx * 4.5f - time * 0.0035f * parallax, ny * 4.5f + 3.7f);
+            // Звёзды
+            if (enableStars)
+            {
+                int starCount = _starX.Length;
+                for (int i = 0; i < starCount; i++)
+                {
+                    int sx = (int)(_starX[i] * width);
+                    int sy = (int)(_starY[i] * height);
+                    if (sy >= skyMaxY) continue;
 
-                    float cloud = n1 * 0.65f + n2 * 0.35f;
-                    float threshold = 0.68f - cloudDensity * 0.28f;
-                    float cAlpha = SmoothStep(threshold, threshold + 0.25f, cloud);
-                    cAlpha *= SmoothStep(1.0f, 0.55f, ty); // облака не у самой земли
+                    int mi = sy * width + sx;
+                    if (mi >= maskBuffer.Length || maskBuffer[mi] < 30) continue;
 
-                    // Цвет облаков: холодный светлый верх + тёмная подложка
-                    float cr = Lerp(115, 150, n2);
-                    float cg = Lerp(135, 175, n2);
-                    float cb = Lerp(185, 220, n2);
+                    float twinkle = 0.6f + 0.4f * (float)Math.Sin(time * 2.5 + i);
+                    float bright = _starBright[i] * twinkle * opacity;
+                    byte sa = (byte)(bright * 220);
 
-                    r = Lerp(r, cr, cAlpha * 0.75f);
-                    g = Lerp(g, cg, cAlpha * 0.75f);
-                    b = Lerp(b, cb, cAlpha * 0.75f);
+                    int pi = mi * 4;
+                    if (pi + 3 >= frameBuffer.Length) continue;
 
-                    // Лёгкая подстройка под средний цвет сцены (не кислотный)
-                    float sceneLuma = (avgSky.R * 0.3f + avgSky.G * 0.59f + avgSky.B * 0.11f) / 255f;
-                    float bright = Math.Clamp(0.75f + sceneLuma * 0.5f, 0.7f, 1.15f);
-                    r *= bright;
-                    g *= bright;
-                    b *= bright;
-
-                    // Dithering против полос
-                    float d = (Bayer4[(y & 3) * 4 + (x & 3)] / 16f - 0.5f) * 2.0f;
-                    byte br = ClampByte(r + d);
-                    byte bg = ClampByte(g + d);
-                    byte bb = ClampByte(b + d);
-
-                    // Pbgra32: премультиплицированная альфа
-                    int ia = a;
-                    outBuffer[o] = (byte)(bb * ia / 255);
-                    outBuffer[o + 1] = (byte)(bg * ia / 255);
-                    outBuffer[o + 2] = (byte)(br * ia / 255);
-                    outBuffer[o + 3] = a;
+                    frameBuffer[pi] = (byte)Math.Min(255, frameBuffer[pi] + sa);
+                    frameBuffer[pi + 1] = (byte)Math.Min(255, frameBuffer[pi + 1] + sa);
+                    frameBuffer[pi + 2] = (byte)Math.Min(255, frameBuffer[pi + 2] + sa);
+                    frameBuffer[pi + 3] = (byte)Math.Min(255, frameBuffer[pi + 3] + sa / 2);
                 }
             }
         }
 
-        private static float Lerp(float a, float b, float t) => a + (b - a) * t;
-        private static byte ClampByte(float v) => (byte)Math.Clamp((int)v, 0, 255);
-
-        private static float SmoothStep(float e0, float e1, float x)
+        private static float Noise(float x, float y)
         {
-            float t = Math.Clamp((x - e0) / (e1 - e0), 0f, 1f);
-            return t * t * (3f - 2f * t);
-        }
+            // Простой hash-noise
+            int ix = (int)Math.Floor(x);
+            int iy = (int)Math.Floor(y);
+            float fx = x - ix;
+            float fy = y - iy;
 
-        private static float Fbm(float x, float y)
-        {
-            float v = 0f, amp = 0.5f;
-            for (int i = 0; i < 4; i++)
-            {
-                v += ValueNoise(x, y) * amp;
-                x *= 2.03f;
-                y *= 2.03f;
-                amp *= 0.5f;
-            }
-            return v;
-        }
+            float a = Hash(ix, iy);
+            float b = Hash(ix + 1, iy);
+            float c = Hash(ix, iy + 1);
+            float d = Hash(ix + 1, iy + 1);
 
-        private static float ValueNoise(float x, float y)
-        {
-            int xi = (int)MathF.Floor(x);
-            int yi = (int)MathF.Floor(y);
-            float xf = x - xi;
-            float yf = y - yi;
+            float ux = fx * fx * (3 - 2 * fx);
+            float uy = fy * fy * (3 - 2 * fy);
 
-            float u = xf * xf * (3f - 2f * xf);
-            float v = yf * yf * (3f - 2f * yf);
-
-            float a = Hash(xi, yi);
-            float b = Hash(xi + 1, yi);
-            float c = Hash(xi, yi + 1);
-            float d = Hash(xi + 1, yi + 1);
-
-            return Lerp(Lerp(a, b, u), Lerp(c, d, u), v);
+            return Lerp(Lerp(a, b, ux), Lerp(c, d, ux), uy);
         }
 
         private static float Hash(int x, int y)
         {
-            unchecked
-            {
-                int n = x * 374761393 + y * 668265263;
-                n = (n ^ (n >> 13)) * 1274126177;
-                return ((n ^ (n >> 16)) & 0x7fffffff) / (float)0x7fffffff;
-            }
+            int n = x * 374761393 + y * 668265263;
+            n = (n ^ (n >> 13)) * 1274126177;
+            return (n & 0x7fffffff) / (float)0x7fffffff;
         }
+
+        private static float Lerp(float a, float b, float t) => a + (b - a) * t;
     }
 }
