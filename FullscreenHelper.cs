@@ -1,174 +1,137 @@
 using System;
-using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Effects;
-using System.Windows.Shapes;
+using Microsoft.Win32;
 
 namespace ROBRUNRedux
 {
-    public class CustomBulletTracers : IDisposable
+    public class FullscreenHelper
     {
-        private const int VK_LBUTTON = 0x01;
-        private const int CURSOR_SHOWING = 0x00000001;
+        private const int GWL_STYLE = -16;
+        private const int WS_CAPTION = 0x00C00000;
+        private const int WS_THICKFRAME = 0x00040000;
+        private const int WS_POPUP = unchecked((int)0x80000000);
+        private const int WS_VISIBLE = 0x10000000;
+        private const uint SWP_FRAMECHANGED = 0x0020;
+        private const uint SWP_SHOWWINDOW = 0x0040;
+        private const uint SWP_NOACTIVATE = 0x0010;
+        private const uint MONITOR_DEFAULTTONEAREST = 2;
 
         [StructLayout(LayoutKind.Sequential)]
-        private struct POINT { public int X, Y; }
+        private struct RECT { public int Left, Top, Right, Bottom; }
 
         [StructLayout(LayoutKind.Sequential)]
-        private struct CURSORINFO
+        private struct MONITORINFO
         {
-            public int cbSize, flags;
-            public IntPtr hCursor;
-            public POINT ptScreenPos;
+            public int cbSize;
+            public RECT rcMonitor;
+            public RECT rcWork;
+            public uint dwFlags;
         }
 
-        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
-        [DllImport("user32.dll")] private static extern bool GetCursorInfo(ref CURSORINFO pci);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+        [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+        [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
+            int X, int Y, int cx, int cy, uint uFlags);
+        [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+        [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
 
-        private readonly Canvas _canvas;
-        private readonly GameDetector _detector;
-        private readonly AudioShotDetector _shotDetector;
-        private readonly List<Tracer> _tracers = new List<Tracer>();
-        private readonly Random _rng = new Random();
-        private double _lastSpawnMs = -1000;
-
-        private class Tracer
+        private static readonly string[] ProcessNames =
         {
-            public Line Line;
-            public Ellipse Head;
-            public double StartMs, DurationMs;
-        }
+            "ROBRUN", "RobRun", "ROBRUN-Win64-Shipping", "ROBRUNClient", "RobRunClient"
+        };
 
-        public CustomBulletTracers(Canvas canvas, GameDetector detector, AudioShotDetector shotDetector)
-        {
-            _canvas = canvas;
-            _detector = detector;
-            _shotDetector = shotDetector;
-        }
+        private DateTime _lastCheck = DateTime.MinValue;
 
-        public void Update(double nowMs)
-        {
-            var s = AppSettings.Current;
-            if (!s.EnableTracers)
-            {
-                Clear();
-                return;
-            }
-
-            bool down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
-            bool shotOk = !s.TracerRequireAudio || (_shotDetector != null && _shotDetector.WasShotRecently(70));
-
-            if (down && shotOk && !IsCursorVisible() && _detector.IsGameForeground())
-            {
-                double interval = Math.Clamp(s.TracerFireIntervalMs, 40.0, 400.0);
-                if (nowMs - _lastSpawnMs >= interval)
-                {
-                    Spawn(nowMs);
-                    _lastSpawnMs = nowMs;
-                }
-            }
-
-            for (int i = _tracers.Count - 1; i >= 0; i--)
-            {
-                var t = _tracers[i];
-                double age = nowMs - t.StartMs;
-                if (age >= t.DurationMs)
-                {
-                    _canvas.Children.Remove(t.Line);
-                    _canvas.Children.Remove(t.Head);
-                    _tracers.RemoveAt(i);
-                    continue;
-                }
-                double op = 1.0 - age / t.DurationMs;
-                t.Line.Opacity = op;
-                t.Head.Opacity = op * 0.9;
-            }
-        }
-
-        private void Spawn(double nowMs)
-        {
-            var s = AppSettings.Current;
-            double w = SystemParameters.PrimaryScreenWidth;
-            double h = SystemParameters.PrimaryScreenHeight;
-            double scaleH = h / 1080.0;
-
-            double startX = w * 0.56 + (_rng.NextDouble() - 0.5) * w * 0.02;
-            double startY = h * 0.92 + (_rng.NextDouble() - 0.5) * h * 0.01;
-            double endX = w * 0.50 + (_rng.NextDouble() - 0.5) * w * 0.015;
-            double endY = h * 0.50 + (_rng.NextDouble() - 0.5) * h * 0.015;
-
-            Color color = ParseColor(s.TracerColorHex);
-            double thickness = Math.Clamp(s.TracerThickness, 1.0, 10.0) * Math.Clamp(scaleH, 0.75, 2.0);
-
-            var brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
-            brush.GradientStops.Add(new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), 0.0));
-            brush.GradientStops.Add(new GradientStop(Color.FromArgb(220, color.R, color.G, color.B), 0.55));
-            brush.GradientStops.Add(new GradientStop(Colors.White, 1.0));
-            brush.Freeze();
-
-            var line = new Line
-            {
-                X1 = startX, Y1 = startY, X2 = endX, Y2 = endY,
-                Stroke = brush,
-                StrokeThickness = thickness,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round,
-                IsHitTestVisible = false,
-                Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 0, Opacity = 0.9, Color = color }
-            };
-
-            var head = new Ellipse
-            {
-                Width = thickness * 3.0,
-                Height = thickness * 3.0,
-                Fill = Brushes.White,
-                IsHitTestVisible = false,
-                Effect = new DropShadowEffect { BlurRadius = 12, ShadowDepth = 0, Opacity = 1.0, Color = color }
-            };
-            Canvas.SetLeft(head, endX - head.Width / 2);
-            Canvas.SetTop(head, endY - head.Height / 2);
-
-            _canvas.Children.Add(line);
-            _canvas.Children.Add(head);
-
-            _tracers.Add(new Tracer
-            {
-                Line = line, Head = head,
-                StartMs = nowMs,
-                DurationMs = Math.Clamp(s.TracerTrailMs, 80, 400)
-            });
-        }
-
-        private static Color ParseColor(string hex)
+        public void EnableFullscreenOptimizationsForGame()
         {
             try
             {
-                if (string.IsNullOrWhiteSpace(hex)) return Color.FromRgb(47, 128, 237);
-                if (!hex.StartsWith("#")) hex = "#" + hex;
-                return (Color)ColorConverter.ConvertFromString(hex);
+                foreach (var name in ProcessNames)
+                {
+                    foreach (var p in Process.GetProcessesByName(name))
+                    {
+                        try
+                        {
+                            string path = p.MainModule?.FileName;
+                            if (!string.IsNullOrEmpty(path))
+                                CleanFsoRegistry(path);
+                        }
+                        catch { }
+                    }
+                }
             }
-            catch { return Color.FromRgb(47, 128, 237); }
+            catch { }
         }
 
-        private static bool IsCursorVisible()
+        private static void CleanFsoRegistry(string exePath)
         {
-            var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
-            return GetCursorInfo(ref ci) && (ci.flags & CURSOR_SHOWING) != 0;
-        }
-
-        public void Clear()
-        {
-            foreach (var t in _tracers)
+            try
             {
-                _canvas.Children.Remove(t.Line);
-                _canvas.Children.Remove(t.Head);
+                using var key = Registry.CurrentUser.OpenSubKey(
+                    @"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", true);
+                if (key == null) return;
+
+                if (key.GetValue(exePath) is not string val || string.IsNullOrEmpty(val)) return;
+
+                var parts = val.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var filtered = parts
+                    .Where(p => !p.Contains("DISABLEDXMAXIMIZEDWINDOWEDMODE", StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+
+                if (filtered.Length == 0)
+                    key.DeleteValue(exePath, false);
+                else
+                    key.SetValue(exePath, string.Join(' ', filtered));
             }
-            _tracers.Clear();
+            catch { }
         }
 
-        public void Dispose() { Clear(); }
+        public void EnsureBorderlessFullscreen(IntPtr gameHwnd)
+        {
+            if (gameHwnd == IntPtr.Zero) return;
+            if ((DateTime.UtcNow - _lastCheck).TotalMilliseconds < 500) return;
+            _lastCheck = DateTime.UtcNow;
+
+            GetWindowThreadProcessId(gameHwnd, out uint pid);
+            if (pid == 0) return;
+
+            bool isGame = false;
+            try
+            {
+                var proc = Process.GetProcessById((int)pid);
+                foreach (var n in ProcessNames)
+                {
+                    if (proc.ProcessName.Equals(n, StringComparison.OrdinalIgnoreCase))
+                    {
+                        isGame = true;
+                        break;
+                    }
+                }
+            }
+            catch { }
+
+            if (!isGame) return;
+
+            IntPtr monitor = MonitorFromWindow(gameHwnd, MONITOR_DEFAULTTONEAREST);
+            if (monitor == IntPtr.Zero) return;
+
+            var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (!GetMonitorInfo(monitor, ref mi)) return;
+
+            int style = GetWindowLong(gameHwnd, GWL_STYLE);
+            int newStyle = (style & ~(WS_CAPTION | WS_THICKFRAME)) | WS_POPUP | WS_VISIBLE;
+
+            if (newStyle != style)
+                SetWindowLong(gameHwnd, GWL_STYLE, newStyle);
+
+            SetWindowPos(gameHwnd, IntPtr.Zero,
+                mi.rcMonitor.Left, mi.rcMonitor.Top,
+                mi.rcMonitor.Right - mi.rcMonitor.Left,
+                mi.rcMonitor.Bottom - mi.rcMonitor.Top,
+                SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOACTIVATE);
+        }
     }
 }
