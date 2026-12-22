@@ -11,8 +11,8 @@ namespace ROBRUNRedux
         public static Color CrosshairColor = Color.FromRgb(0, 255, 100);
 
         public static bool SkyEnabled = false, SkyAuto = true;
-        public static double SkyOpacity = 0.7, SkyHeightPercent = 0.75;
-        public static int SkyPreset = -1;
+        public static double SkyOpacity = 0.9, SkyHeightPercent = 0.75;
+        public static int SkyPreset = 3;
         public static Color SkyColor = Color.FromRgb(75, 0, 130);
 
         public static double GammaBrightness = 1, GammaContrast = 1, GammaR = 1, GammaG = 1, GammaB = 1;
