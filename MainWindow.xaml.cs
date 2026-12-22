@@ -1,7 +1,9 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 
 namespace ROBRUNRedux
@@ -10,12 +12,77 @@ namespace ROBRUNRedux
     {
         private bool _isLoading = true;
 
+        // ---- Win32 HotKey (Home / Insert — скрыть/показать меню) ----
+        private const int WM_HOTKEY = 0x0312;
+        private const int HOTKEY_HOME = 9100;
+        private const int HOTKEY_INSERT = 9101;
+        private const uint MOD_NONE = 0x0000;
+        private const uint VK_HOME = 0x24;
+        private const uint VK_INSERT = 0x2D;
+
+        [DllImport("user32.dll")]
+        private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+        [DllImport("user32.dll")]
+        private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
+        private HwndSource _hwndSource;
+
         public MainWindow()
         {
             InitializeComponent();
             SyncFromSettings();
             _isLoading = false;
             GammaRamp.ApplyFromSettings();
+        }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            _hwndSource = HwndSource.FromHwnd(hwnd);
+            _hwndSource?.AddHook(WndProc);
+
+            RegisterHotKey(hwnd, HOTKEY_HOME, MOD_NONE, VK_HOME);
+            RegisterHotKey(hwnd, HOTKEY_INSERT, MOD_NONE, VK_INSERT);
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            try
+            {
+                IntPtr hwnd = new WindowInteropHelper(this).Handle;
+                UnregisterHotKey(hwnd, HOTKEY_HOME);
+                UnregisterHotKey(hwnd, HOTKEY_INSERT);
+                _hwndSource?.RemoveHook(WndProc);
+            }
+            catch { }
+
+            GammaRamp.Reset();
+            base.OnClosed(e);
+        }
+
+        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == WM_HOTKEY)
+            {
+                int id = wParam.ToInt32();
+                if (id == HOTKEY_HOME || id == HOTKEY_INSERT)
+                {
+                    if (Visibility == Visibility.Visible)
+                    {
+                        Hide();
+                    }
+                    else
+                    {
+                        Show();
+                        WindowState = WindowState.Normal;
+                        Activate();
+                    }
+                    handled = true;
+                }
+            }
+            return IntPtr.Zero;
         }
 
         private void SyncFromSettings()
@@ -56,6 +123,14 @@ namespace ROBRUNRedux
             RedText.Text = $"{Math.Round(Settings.GammaR * 100)}%";
             GreenText.Text = $"{Math.Round(Settings.GammaG * 100)}%";
             BlueText.Text = $"{Math.Round(Settings.GammaB * 100)}%";
+        }
+
+        private void Header_MouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton == MouseButton.Left)
+            {
+                DragMove();
+            }
         }
 
         private void Close_Click(object sender, RoutedEventArgs e) => Close();
