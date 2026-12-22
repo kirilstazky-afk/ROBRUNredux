@@ -1,36 +1,52 @@
-name: Build ROBRUNRedux
+name: build
 
 on:
   push:
     branches: [ main, master ]
+  pull_request:
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Convert image to app.ico
-        run: |
-          pip install pillow
-          python -c "from PIL import Image; img = Image.open('file_000000004334821082ee503f3f0b2e80.png').convert('RGBA'); img.save('app.ico', format='ICO', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])"
-
-      - name: Setup .NET 8
-        uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
 
-      - name: Restore dependencies
-        run: dotnet restore ROBRUNRedux.csproj
-
-      - name: Publish Single-File EXE
-        run: dotnet publish ROBRUNRedux.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ./publish
-
-      - name: Upload ROBRUNRedux.exe
-        uses: actions/upload-artifact@v4
+      - uses: actions/setup-python@v5
         with:
-          name: ROBRUNRedux-Windows-x64
-          path: publish/ROBRUNRedux.exe
+          python-version: '3.11'
+
+      - name: Install Pillow
+        run: |
+          python -m pip install --upgrade pip
+          pip install pillow
+
+      - name: Generate app.ico and logo.png
+        run: python tools/make_icon.py
+
+      - name: Publish single-file exe
+        run: >
+          dotnet publish ROBRUNRedux.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:EnableCompressionInSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=None
+          -p:DebugSymbols=false
+          -o publish
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ROBRUNRedux-win-x64
+          path: publish
+          if-no-files-found: error
