@@ -2,125 +2,238 @@ using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace ROBRUNRedux
 {
-    public partial class MainWindow : Window
+    public partial class OverlayWindow : Window
     {
-        [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
-        bool _isLoading = true;
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+        bool _skyKey, _skyHidden;
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+        [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint a);
 
-        public MainWindow()
+        const int W = 480, H = 270;
+        readonly float[] _alpha = new float[W * H];
+        readonly byte[] _frame = new byte[W * H * 4], _sky = new byte[W * H * 4];
+        readonly bool[] _mask = new bool[W * H];
+        readonly int[] _stack = new int[W * H];
+        readonly WriteableBitmap _bmp = new WriteableBitmap(W, H, 96, 96, PixelFormats.Pbgra32, null);
+        readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        bool _active;
+
+        public OverlayWindow()
         {
             InitializeComponent();
-            SkyAutoToggle.IsChecked = Settings.SkyAuto;
-            CrosshairToggle.IsChecked = Settings.CrosshairEnabled;
-            OutlineToggle.IsChecked = Settings.CrosshairOutline;
-            _isLoading = false;
+            Left = 0; Top = 0;
+            Width = SystemParameters.PrimaryScreenWidth;
+            Height = SystemParameters.PrimaryScreenHeight;
+            SkyImage.Source = _bmp;
+            AudioDucker.InitWavs();
+
+            Settings.Changed += Redraw;
+            SizeChanged += (s, e) => Redraw();
+            _timer.Tick += (s, e) =>
+            {
+                bool now = GameDetector.IsGameActive();
+                if (now != _active) { _active = now; Redraw(); }
+                if (Settings.FpsBoostEnabled) FpsBooster.Refresh();
+                bool key = GetAsyncKeyState(0x77) < 0; // F8: быстро убрать или вернуть небо
+                if (key && !_skyKey) _skyHidden = !_skyHidden;
+                _skyKey = key;
+                UpdateSky();
+            };
+            _timer.Start();
+            Closed += (s, e) => { _timer.Stop(); Settings.Changed -= Redraw; AudioDucker.Shutdown(); };
         }
 
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
             IntPtr h = new WindowInteropHelper(this).Handle;
-            HwndSource.FromHwnd(h).AddHook(WndProc);
-            RegisterHotKey(h, 9100, 0, 0x24); // Home
-            RegisterHotKey(h, 9101, 0, 0x2D); // Insert
+            // клики проходят насквозь, окно не берёт фокус
+            SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x20 | 0x80 | 0x08000000);
+            // оверлей не попадает в свой же захват экрана
+            SetWindowDisplayAffinity(h, 0x11);
         }
 
-        IntPtr WndProc(IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled)
+        void UpdateSky()
         {
-            if (msg == 0x0312)
+            if (!_active || !Settings.SkyEnabled || !ScreenSampler.Capture(W, H, _frame))
             {
-                if (IsVisible) Hide();
-                else { Show(); WindowState = WindowState.Normal; Activate(); }
-                handled = true;
+                SkyImage.Visibility = Visibility.Collapsed;
+                return;
             }
-            return IntPtr.Zero;
+            SkyImage.Visibility = Visibility.Visible;
+            if (_skyHidden) Array.Clear(_mask, 0, _mask.Length);
+            else { BuildMask(); CloseGaps(); }
+            Paint();
+            _bmp.WritePixels(new Int32Rect(0, 0, W, H), _sky, W * 4, 0);
         }
 
-        protected override void OnClosed(EventArgs e)
+        // Заливка от верха экрана: растём по плавному градиенту, на краях гор и зданий стоп
+        void BuildMask()
         {
-            FpsBooster.Shutdown();
-            GammaRamp.Reset();
-            base.OnClosed(e);
+            Array.Clear(_mask, 0, _mask.Length);
+            int maxY = (int)(H * (Settings.SkyAuto ? 0.75 : Settings.SkyHeightPercent));
+            int n = 0;
+
+            // Небо ищем во всей верхней части, поэтому навес сверху его не выключает.
+            // Если цветов неба почти нет, мы в помещении.
+            for (int y = (int)(H * 0.08); y < (int)(H * 0.45) && y < maxY; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    int i = y * W + x;
+                    if (IsSeed(i * 4)) { _mask[i] = true; _stack[n++] = i; }
+                }
+            if (n < W * H * 0.03) { Array.Clear(_mask, 0, _mask.Length); return; }
+
+            while (n > 0)
+            {
+                int i = _stack[--n], x = i % W, y = i / W;
+                if (x > 0) Grow(i, i - 1, ref n);
+                if (x < W - 1) Grow(i, i + 1, ref n);
+                if (y > 0) Grow(i, i - W, ref n);
+                if (y < maxY - 1) Grow(i, i + W, ref n);
+            }
         }
 
-        void Apply(Action change) { if (_isLoading) return; change(); Settings.Notify(); }
-        static void SetText(TextBlock t, double v) { if (t != null) t.Text = ((int)v).ToString(); }
-
-        void Header_MouseDown(object s, MouseButtonEventArgs e) => DragMove();
-        void Close_Click(object s, RoutedEventArgs e) => Close();
-        void Minimize_Click(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;
-
-        void CrosshairToggle_Click(object s, RoutedEventArgs e) => Apply(() => Settings.CrosshairEnabled = CrosshairToggle.IsChecked == true);
-        void OutlineToggle_Click(object s, RoutedEventArgs e) => Apply(() => Settings.CrosshairOutline = OutlineToggle.IsChecked == true);
-        void CHStyle_Checked(object s, RoutedEventArgs e) => Apply(() => Settings.CrosshairStyle = int.Parse((string)((RadioButton)s).Tag));
-        void SizeSlider_ValueChanged(object s, RoutedPropertyChangedEventArgs<double> e) { SetText(SizeText, e.NewValue); Apply(() => Settings.CrosshairSize = e.NewValue); }
-        void ThicknessSlider_ValueChanged(object s, RoutedPropertyChangedEventArgs<double> e) { SetText(ThicknessText, e.NewValue); Apply(() => Settings.CrosshairThickness = e.NewValue); }
-        void GapSlider_ValueChanged(object s, RoutedPropertyChangedEventArgs<double> e) { SetText(GapText, e.NewValue); Apply(() => Settings.CrosshairGap = e.NewValue); }
-        void OpacitySlider_ValueChanged(object s, RoutedPropertyChangedEventArgs<double> e) { SetText(OpacityText, e.NewValue); Apply(() => Settings.CrosshairOpacity = e.NewValue / 100); }
-        void CrosshairColor_Click(object s, MouseButtonEventArgs e) => Apply(() => Settings.CrosshairColor = ColorOf(s));
-        static Color ColorOf(object s) => (Color)ColorConverter.ConvertFromString((string)((Border)s).Tag);
-
-        void SkyToggle_Click(object s, RoutedEventArgs e) => Apply(() => Settings.SkyEnabled = SkyToggle.IsChecked == true);
-        void SkyAutoToggle_Click(object s, RoutedEventArgs e) => Apply(() => Settings.SkyAuto = SkyAutoToggle.IsChecked == true);
-        void SkyOpacitySlider_ValueChanged(object s, RoutedPropertyChangedEventArgs<double> e) { SetText(SkyOpacityText, e.NewValue); Apply(() => Settings.SkyOpacity = e.NewValue / 100); }
-        void SkyHeightSlider_ValueChanged(object s, RoutedPropertyChangedEventArgs<double> e) { SetText(SkyHeightText, e.NewValue); Apply(() => Settings.SkyHeightPercent = e.NewValue / 100); }
-        void SkyColor_Click(object s, MouseButtonEventArgs e)
+        // голубое небо, светлая дымка у горизонта или закат (песок и дерево не проходят)
+        bool IsSky(int p)
         {
-            SkyToggle.IsChecked = true;
-            Apply(() => { Settings.SkyColor = ColorOf(s); Settings.SkyPreset = -1; Settings.SkyEnabled = true; });
+            int b = _frame[p], g = _frame[p + 1], r = _frame[p + 2];
+            bool blue = b >= 150 && b > r + 15;
+            bool haze = r + g + b > 600 && b >= r - 8;
+            bool sunset = r >= 195 && r > g + 30 && b >= 70 && b >= g - 45;
+            bool pink = r >= 190 && b >= 130 && b >= g - 5;
+            return blue || haze || sunset || pink;
         }
 
-        void Preset(bool sky, int preset, double brightness, double r, double b)
+        bool IsSeed(int p)
         {
-            SkyToggle.IsChecked = sky;
-            Apply(() => { Settings.SkyEnabled = sky; Settings.SkyPreset = preset; });
-            Gamma(brightness, 1.05, r, 1, b);
-        }
-        void PresetOff_Click(object s, RoutedEventArgs e) { Preset(false, -1, 1, 1, 1); Gamma(1, 1, 1, 1, 1); }
-        void PresetNight_Click(object s, RoutedEventArgs e) => Preset(true, 1, 1.15, 0.95, 1.1);
-        void PresetSunset_Click(object s, RoutedEventArgs e) => Preset(true, 2, 1.08, 1.12, 0.9);
-        void PresetClear_Click(object s, RoutedEventArgs e) => Preset(true, 0, 1.05, 1.02, 1.02);
-
-        void Gamma(double brightness, double contrast, double r, double g, double b)
-        {
-            _isLoading = true;
-            BrightnessSlider.Value = brightness * 100; ContrastSlider.Value = contrast * 100;
-            RedSlider.Value = r * 100; GreenSlider.Value = g * 100; BlueSlider.Value = b * 100;
-            _isLoading = false;
-            GammaSlider_ValueChanged(null, null);
-        }
-        void ProfileDay_Click(object s, RoutedEventArgs e) => Gamma(1.02, 1.15, 1.05, 1, 0.95);
-        void ProfileMotel_Click(object s, RoutedEventArgs e) => Gamma(1.2, 0.95, 1.08, 1, 0.92);
-        void ProfileSunset_Click(object s, RoutedEventArgs e) => Gamma(1.08, 1.05, 1.15, 0.98, 0.85);
-        void ProfileReset_Click(object s, RoutedEventArgs e) => Gamma(1, 1, 1, 1, 1);
-
-        void GammaSlider_ValueChanged(object s, RoutedPropertyChangedEventArgs<double> e)
-        {
-            if (_isLoading) return;
-            Settings.GammaBrightness = BrightnessSlider.Value / 100;
-            Settings.GammaContrast = ContrastSlider.Value / 100;
-            Settings.GammaR = RedSlider.Value / 100;
-            Settings.GammaG = GreenSlider.Value / 100;
-            Settings.GammaB = BlueSlider.Value / 100;
-            SetText(BrightnessText, BrightnessSlider.Value); SetText(ContrastText, ContrastSlider.Value);
-            SetText(RedText, RedSlider.Value); SetText(GreenText, GreenSlider.Value); SetText(BlueText, BlueSlider.Value);
-            GammaRamp.ApplyFromSettings();
+            int b = _frame[p], g = _frame[p + 1], r = _frame[p + 2];
+            return (b >= 150 && b > r + 30) || (r >= 195 && r > g + 30 && b >= 70 && b >= g - 45);
         }
 
-        void SoundRadio_Checked(object s, RoutedEventArgs e) => Apply(() => Settings.SoundReduxEnabled = SoundReduxRadio.IsChecked == true);
-        void PlaySoundPreview_Click(object s, RoutedEventArgs e) => AudioDucker.PlayRedux();
-        void FpsBoostToggle_Click(object s, RoutedEventArgs e)
+        void Grow(int from, int to, ref int n)
         {
-            Settings.FpsBoostEnabled = FpsBoostToggle.IsChecked == true;
-            if (Settings.FpsBoostEnabled) FpsBooster.Enable(); else FpsBooster.Disable();
+            if (_mask[to]) return;
+            int a = from * 4, b = to * 4;
+            int diff = Math.Abs(_frame[a] - _frame[b]) + Math.Abs(_frame[a + 1] - _frame[b + 1]) + Math.Abs(_frame[a + 2] - _frame[b + 2]);
+            if (diff > 22 || !IsSky(b)) return;
+            _mask[to] = true;
+            _stack[n++] = to;
         }
-        void FindGame_Click(object s, RoutedEventArgs e) =>
-            UtilStatus.Text = GameDetector.IsGameActive() ? "ROB RUN найден!" : "ROB RUN не активен.";
+
+        // Убираем тонкие полоски: дырка до 3 пикселей между двумя кусками неба тоже небо
+        void CloseGaps()
+        {
+            for (int x = 0; x < W; x++)
+            {
+                int last = -1;
+                for (int y = 0; y < H; y++)
+                {
+                    if (!_mask[y * W + x]) continue;
+                    if (last >= 0 && y - last > 1 && y - last <= 5)
+                        for (int k = last + 1; k < y; k++) _mask[k * W + x] = true;
+                    last = y;
+                }
+            }
+        }
+
+        byte[] _art;      // готовая картина неба
+        string _artKey;
+
+        void Paint()
+        {
+            string key = Settings.SkyPreset + Settings.SkyColor.ToString();
+            if (key != _artKey) { _artKey = key; _art = CloudSky.Render(W, H); }
+
+            double opacity = Math.Clamp(Settings.SkyOpacity, 0, 0.97);
+            long time = Environment.TickCount64;
+            int drift = (int)(time / 400 % W); // облака медленно плывут
+            int top = (int)(H * 0.08);
+
+            // плавное появление (около 0,5 с) и исчезновение (около 0,2 с)
+            for (int i = 0; i < W * H; i++)
+            {
+                bool on = _mask[i] || (i / W < top && _mask[(top + 2) * W + i % W]);
+                _alpha[i] = on ? Math.Min(1f, _alpha[i] + 0.08f) : Math.Max(0f, _alpha[i] - 0.2f);
+            }
+
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    int i = y * W + x, p = i * 4, q = (y * W + (x + drift) % W) * 4;
+                    float soft = _alpha[i];
+                    if (x > 0 && x < W - 1 && y > 0 && y < H - 1) // мягкие края
+                        soft = (soft * 4 + _alpha[i - 1] + _alpha[i + 1] + _alpha[i - W] + _alpha[i + W]) / 8;
+                    double a = soft * opacity;
+                    _sky[p] = (byte)(_art[q] * a);
+                    _sky[p + 1] = (byte)(_art[q + 1] * a);
+                    _sky[p + 2] = (byte)(_art[q + 2] * a);
+                    _sky[p + 3] = (byte)(255 * a);
+                }
+
+            if (Settings.SkyPreset != 3) return;
+            for (int k = 0; k < 260; k++) // снег
+            {
+                int x = (int)((k * 97 + time / 90 * (1 + k % 2)) % W);
+                int y = (int)((k * 53 + time / (28 + k % 30)) % H);
+                int i = y * W + x, p = i * 4;
+                if (_alpha[i] < 0.6f) continue;
+                byte v = (byte)(150 + k % 90);
+                _sky[p] = _sky[p + 1] = _sky[p + 2] = v;
+                _sky[p + 3] = 255;
+            }
+        }
+
+        void Redraw()
+        {
+            CrosshairCanvas.Children.Clear();
+            if (!Settings.CrosshairEnabled || !_active) return;
+
+            double cx = ActualWidth / 2, cy = ActualHeight / 2;
+            double s = Settings.CrosshairSize, t = Settings.CrosshairThickness, g = Settings.CrosshairGap;
+            int style = Settings.CrosshairStyle;
+
+            if (style == 1 || style == 2)
+            {
+                Box(cx - t / 2, cy - g - s, t, s);
+                Box(cx - t / 2, cy + g, t, s);
+                Box(cx - g - s, cy - t / 2, s, t);
+                Box(cx + g, cy - t / 2, s, t);
+            }
+            if (style == 0) Round(cx, cy, s, true);
+            if (style == 2) Round(cx, cy, Math.Max(2, t * 2), true);
+            if (style == 3) Round(cx, cy, s + t, false);
+        }
+
+        void Box(double x, double y, double w, double h) =>
+            Add(new Rectangle { Fill = new SolidColorBrush(Settings.CrosshairColor) }, x, y, w, h);
+
+        void Round(double cx, double cy, double d, bool filled)
+        {
+            var e = new Ellipse();
+            var brush = new SolidColorBrush(Settings.CrosshairColor);
+            if (filled) e.Fill = brush;
+            else { e.Stroke = brush; e.StrokeThickness = Settings.CrosshairThickness; }
+            Add(e, cx - d / 2, cy - d / 2, d, d);
+        }
+
+        void Add(Shape shape, double x, double y, double w, double h)
+        {
+            shape.Width = w; shape.Height = h;
+            shape.Opacity = Settings.CrosshairOpacity;
+            if (Settings.CrosshairOutline)
+                shape.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, ShadowDepth = 0, BlurRadius = 3, Opacity = 1 };
+            Canvas.SetLeft(shape, x); Canvas.SetTop(shape, y);
+            CrosshairCanvas.Children.Add(shape);
+        }
     }
 }
