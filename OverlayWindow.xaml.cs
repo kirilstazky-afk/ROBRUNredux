@@ -10,22 +10,11 @@ namespace ROBRUNRedux
 {
     public partial class OverlayWindow : Window
     {
-        private const int GWL_EXSTYLE = -20;
-        private const int WS_EX_TRANSPARENT = 0x00000020;
-        private const int WS_EX_LAYERED = 0x00080000;
-        private const int WS_EX_NOACTIVATE = 0x08000000;
-        private const int WS_EX_TOOLWINDOW = 0x00000080;
-        private const uint SWP_NOMOVE = 0x0002;
-        private const uint SWP_NOSIZE = 0x0001;
-        private const uint SWP_NOACTIVATE = 0x0010;
-        private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
-        private const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
-
-        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
-        [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hwnd, int index, int newStyle);
-        [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
-        [DllImport("user32.dll")] private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
-        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h, int index);
+        [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr h, int index, int value);
+        [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] private static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
+        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
 
         private readonly ScreenSampler _sampler = new ScreenSampler();
         private readonly CloudSky _sky = new CloudSky();
@@ -34,27 +23,17 @@ namespace ROBRUNRedux
         private readonly FullscreenHelper _fullscreen = new FullscreenHelper();
         private AudioDucker _audioDucker;
         private AudioShotDetector _shotDetector;
-
         private CustomBulletTracers _tracers;
         private CrosshairRenderer _crosshair;
 
         private WriteableBitmap _bitmap;
-        private byte[] _frameBuffer;
-        private byte[] _maskBuffer;
-
+        private byte[] _frameBuffer, _maskBuffer;
         private int _bufW, _bufH, _lastScaleDiv = -1;
+        private IntPtr _hwnd;
         private DateTime _lastTopmost = DateTime.MinValue;
-        private IntPtr _hwnd = IntPtr.Zero;
-
-        private bool _lastTintVisible;
-        private byte _lastTintAlpha;
-        private int _lastTintPreset = -1;
-        private bool _gammaApplied;
-        private double _lastGammaBrightness = -1, _lastBlueShift = -1;
-
         private readonly Stopwatch _sw = Stopwatch.StartNew();
-        private double _lastFrameMs;
-        private bool _wasInsertDown;
+        private double _lastFrameMs, _lastBrightness, _lastBlue;
+        private bool _wasInsert, _wasEnd, _gammaApplied;
 
         public AppSettings Settings { get; set; } = new AppSettings();
         public int CurrentOverlayFps => _booster.CurrentOverlayFps;
@@ -63,28 +42,30 @@ namespace ROBRUNRedux
         public OverlayWindow()
         {
             InitializeComponent();
-            SourceInitialized += OnSourceInitialized;
+            SourceInitialized += OnSourceReady;
             Loaded += (_, _) => OnLoaded();
             Closed += (_, _) => Cleanup();
         }
 
-        private void OnSourceInitialized(object sender, EventArgs e)
+        private void OnSourceReady(object sender, EventArgs e)
         {
             _hwnd = new WindowInteropHelper(this).Handle;
-            int ex = GetWindowLong(_hwnd, GWL_EXSTYLE);
-            ex |= WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
-            SetWindowLong(_hwnd, GWL_EXSTYLE, ex);
-            try { SetWindowDisplayAffinity(_hwnd, WDA_EXCLUDEFROMCAPTURE); } catch { }
+            // прозрачное для мыши, без фокуса, скрыто из Alt+Tab
+            SetWindowLong(_hwnd, -20, GetWindowLong(_hwnd, -20) | 0x20 | 0x80000 | 0x08000000 | 0x80);
+            SetWindowDisplayAffinity(_hwnd, 0x11);
         }
 
         private void OnLoaded()
         {
             RecreateBuffer();
-
-            _shotDetector = new AudioShotDetector();
-            _shotDetector.Start();
-            _tracers = new CustomBulletTracers(TracerCanvas, _detector, _shotDetector);
             _crosshair = new CrosshairRenderer(CrosshairCanvas, _detector);
+            try
+            {
+                _shotDetector = new AudioShotDetector();
+                _shotDetector.Start();
+                _tracers = new CustomBulletTracers(TracerCanvas, _detector, _shotDetector);
+            }
+            catch (Exception ex) { MessageBox.Show("Трекеры не запустились: " + ex.Message); }
 
             _fullscreen.EnableFullscreenOptimizationsForGame();
             UpdateAudioDucker();
@@ -99,9 +80,8 @@ namespace ROBRUNRedux
             Height = SystemParameters.PrimaryScreenHeight;
 
             _lastScaleDiv = Math.Clamp(Settings.RenderScaleDiv, 1, 4);
-            _bufW = Math.Max(64, (int)(Width / _lastScaleDiv));
-            _bufH = Math.Max(64, (int)(Height / _lastScaleDiv));
-
+            _bufW = Math.Max(64, (int)(Width / (_lastScaleDiv * 4)));
+            _bufH = Math.Max(64, (int)(Height / (_lastScaleDiv * 4)));
             _bitmap = new WriteableBitmap(_bufW, _bufH, 96, 96, PixelFormats.Pbgra32, null);
             _frameBuffer = new byte[_bufW * _bufH * 4];
             _maskBuffer = new byte[_bufW * _bufH];
@@ -112,83 +92,79 @@ namespace ROBRUNRedux
         {
             if (Settings.DuckExternalAudio)
             {
-                if (_audioDucker == null) _audioDucker = new AudioDucker();
-                float vol = (float)Math.Clamp(Settings.ExternalVolume / 100.0, 0.05, 1.0);
-                _audioDucker.SetExternalAppsVolume(vol);
+                _audioDucker ??= new AudioDucker();
+                _audioDucker.SetExternalAppsVolume((float)(Settings.ExternalVolume / 100.0));
             }
-            else if (_audioDucker != null)
+            else _audioDucker?.SetExternalAppsVolume(1.0f);
+        }
+
+        private static void ToggleMenu()
+        {
+            Window menu = Application.Current.MainWindow;
+            if (menu == null) return;
+            if (menu.WindowState == WindowState.Minimized)
             {
-                _audioDucker.SetExternalAppsVolume(1.0f);
+                menu.WindowState = WindowState.Normal;
+                menu.Topmost = true;
+                menu.Activate();
+            }
+            else
+            {
+                menu.Topmost = false;
+                menu.WindowState = WindowState.Minimized;
             }
         }
 
+        private bool Down(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
+
         private void OnRendering(object sender, EventArgs e)
         {
-            if (_bitmap == null || _frameBuffer == null || _maskBuffer == null) return;
+            double now = _sw.Elapsed.TotalMilliseconds;
+            double dt = Math.Clamp((now - _lastFrameMs) / 1000.0, 0, 0.1);
+            _lastFrameMs = now;
 
-            double nowMs = _sw.Elapsed.TotalMilliseconds;
-            double dt = (nowMs - _lastFrameMs) / 1000.0;
-            if (dt > 0.1) dt = 0.1;
-            if (dt < 0) dt = 0;
-            _lastFrameMs = nowMs;
+            bool insert = Down(0x2D), end = Down(0x23);
+            if (insert && !_wasInsert) ToggleMenu();
+            if (end && !_wasEnd && _detector.BindForeground())
+                System.Media.SystemSounds.Asterisk.Play();
+            _wasInsert = insert;
+            _wasEnd = end;
 
-            bool insDown = (GetAsyncKeyState(0x2D) & 0x8000) != 0;
-            if (insDown && !_wasInsertDown) OnRequestMenu?.Invoke();
-            _wasInsertDown = insDown;
+            if (_lastScaleDiv != Math.Clamp(Settings.RenderScaleDiv, 1, 4)) RecreateBuffer();
 
-            if (_lastScaleDiv != Math.Clamp(Settings.RenderScaleDiv, 1, 4))
-                RecreateBuffer();
+            _crosshair?.Update(dt);
 
             if (!_detector.IsGameForeground())
             {
-                RestoreVisuals();
-                _crosshair?.Update(dt);
+                OverlayImage.Visibility = TracerCanvas.Visibility = NightTint.Visibility = Visibility.Collapsed;
+                RestoreGamma();
                 return;
             }
+            OverlayImage.Visibility = TracerCanvas.Visibility = Visibility.Visible;
 
             if ((DateTime.UtcNow - _lastTopmost).TotalMilliseconds > 500)
             {
                 _lastTopmost = DateTime.UtcNow;
-
                 if (Settings.ForceBorderless)
-                {
-                    IntPtr gh = _detector.GetGameWindowHandle();
-                    _fullscreen.EnsureBorderlessFullscreen(gh);
-                }
-
-                if (_hwnd != IntPtr.Zero)
-                    SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    _fullscreen.EnsureBorderlessFullscreen(_detector.GetGameWindowHandle());
+                SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13);
             }
 
-            _tracers?.Update(nowMs);
-            _crosshair?.Update(dt);
+            _tracers?.Update(now);
 
             if (_booster.CanRender(Settings.OverlayFps))
             {
-                if (Settings.EnableNightSky)
+                Array.Clear(_frameBuffer, 0, _frameBuffer.Length);
+                if (Settings.EnableNightSky || Settings.EnableNightMask)
                 {
                     _sampler.Capture(_bufW, _bufH);
                     _sampler.BuildSkyMask(_maskBuffer);
-
-                    if (_sampler.SkyCoverage > 0.005)
-                    {
-                        _sky.Render(_frameBuffer, _maskBuffer, _bufW, _bufH,
-                            _booster.ElapsedSeconds, Settings, _sampler.AverageSkyColor);
-                        _bitmap.WritePixels(new Int32Rect(0, 0, _bufW, _bufH), _frameBuffer, _bufW * 4, 0);
-                    }
-                    else
-                    {
-                        Array.Clear(_frameBuffer, 0, _frameBuffer.Length);
-                        _bitmap.WritePixels(new Int32Rect(0, 0, _bufW, _bufH), _frameBuffer, _bufW * 4, 0);
-                    }
                 }
-                else
-                {
-                    Array.Clear(_frameBuffer, 0, _frameBuffer.Length);
-                    _bitmap.WritePixels(new Int32Rect(0, 0, _bufW, _bufH), _frameBuffer, _bufW * 4, 0);
-                }
-
-                _booster.MarkFrame(nowMs);
+                if (Settings.EnableNightSky)
+                    _sky.Render(_frameBuffer, _maskBuffer, _bufW, _bufH,
+                        _booster.ElapsedSeconds, Settings, _sampler.AverageSkyColor);
+                _bitmap.WritePixels(new Int32Rect(0, 0, _bufW, _bufH), _frameBuffer, _bufW * 4, 0);
+                _booster.MarkFrame(now);
             }
 
             UpdateTint();
@@ -197,68 +173,41 @@ namespace ROBRUNRedux
 
         private void UpdateTint()
         {
-            bool wantTint = Settings.EnableNightMask && !_sampler.IsInterior;
             byte alpha = (byte)Math.Clamp((int)(Settings.NightMaskStrength * 1.1), 0, 68);
-
-            if (!wantTint || alpha == 0)
+            if (!Settings.EnableNightMask || _sampler.IsInterior || alpha == 0)
             {
-                if (_lastTintVisible)
-                {
-                    NightTint.Visibility = Visibility.Collapsed;
-                    _lastTintVisible = false;
-                }
+                NightTint.Visibility = Visibility.Collapsed;
                 return;
             }
 
-            if (!_lastTintVisible || alpha != _lastTintAlpha || Settings.SkyPreset != _lastTintPreset)
-            {
-                byte r = 6, g = 14, b = 36;
-                if (Settings.SkyPreset == 1) { r = 28; g = 6; b = 4; }
-                else if (Settings.SkyPreset == 2) { r = 14; g = 6; b = 36; }
-
-                NightTint.Fill = new SolidColorBrush(Color.FromArgb(alpha, r, g, b));
-                NightTint.Visibility = Visibility.Visible;
-
-                _lastTintVisible = true;
-                _lastTintAlpha = alpha;
-                _lastTintPreset = Settings.SkyPreset;
-            }
+            Color c = Settings.SkyPreset == 1 ? Color.FromArgb(alpha, 28, 6, 4)
+                    : Settings.SkyPreset == 2 ? Color.FromArgb(alpha, 14, 6, 36)
+                    : Color.FromArgb(alpha, 6, 14, 36);
+            if (NightTint.Fill is not SolidColorBrush old || old.Color != c)
+                NightTint.Fill = new SolidColorBrush(c);
+            NightTint.Visibility = Visibility.Visible;
         }
 
         private void UpdateGamma()
         {
-            if (Settings.EnableGammaControl)
+            if (!Settings.EnableGammaControl)
             {
-                if (!_gammaApplied
-                    || Math.Abs(Settings.GammaBrightness - _lastGammaBrightness) > 0.1
-                    || Math.Abs(Settings.BlueShift - _lastBlueShift) > 0.1)
-                {
-                    GammaRamp.ApplySoftNight(Settings.GammaBrightness, Settings.BlueShift);
-                    _gammaApplied = true;
-                    _lastGammaBrightness = Settings.GammaBrightness;
-                    _lastBlueShift = Settings.BlueShift;
-                }
+                RestoreGamma();
+                return;
             }
-            else if (_gammaApplied)
-            {
-                GammaRamp.Restore();
-                _gammaApplied = false;
-            }
+            if (_gammaApplied && Settings.GammaBrightness == _lastBrightness && Settings.BlueShift == _lastBlue) return;
+
+            GammaRamp.ApplySoftNight(Settings.GammaBrightness, Settings.BlueShift);
+            _gammaApplied = true;
+            _lastBrightness = Settings.GammaBrightness;
+            _lastBlue = Settings.BlueShift;
         }
 
-        private void RestoreVisuals()
+        private void RestoreGamma()
         {
-            if (_lastTintVisible)
-            {
-                NightTint.Visibility = Visibility.Collapsed;
-                _lastTintVisible = false;
-            }
-
-            if (_gammaApplied)
-            {
-                GammaRamp.Restore();
-                _gammaApplied = false;
-            }
+            if (!_gammaApplied) return;
+            GammaRamp.Restore();
+            _gammaApplied = false;
         }
 
         private void Cleanup()
