@@ -7,166 +7,65 @@ namespace ROBRUNRedux
 {
     public static class FpsBooster
     {
-        [DllImport("winmm.dll", EntryPoint = "timeBeginPeriod")]
-        private static extern uint TimeBeginPeriod(uint uMilliseconds);
+        [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+        [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
 
-        [DllImport("winmm.dll", EntryPoint = "timeEndPeriod")]
-        private static extern uint TimeEndPeriod(uint uMilliseconds);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool SetPriorityClass(IntPtr hProcess, uint dwPriorityClass);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool SetProcessPriorityBoost(IntPtr hProcess, bool bDisablePriorityBoost);
-
-        private const uint HIGH_PRIORITY_CLASS = 0x00000080;
-        private const uint NORMAL_PRIORITY_CLASS = 0x00000020;
-
-        private static bool _timerSet;
-        private static bool _enabled;
+        static bool _on;
+        static long _last;
+        static object _oldDvr;
 
         public static void Enable()
         {
-            if (_enabled) return;
-            _enabled = true;
-
-            try
-            {
-                if (!_timerSet)
-                {
-                    TimeBeginPeriod(1);
-                    _timerSet = true;
-                }
-
-                ApplyGamePriority(HIGH_PRIORITY_CLASS);
-                DisableGameDvrRegistry();
-                SetGpuPreferenceRegistry();
-                EnableHagsRegistry();
-            }
-            catch { }
+            if (_on) return;
+            _on = true;
+            timeBeginPeriod(1);
+            SetDvr(0, true); // отключаем фоновую запись Xbox
+            _last = 0;
+            Refresh();
         }
 
         public static void Disable()
         {
-            if (!_enabled) return;
-            _enabled = false;
-
-            try
-            {
-                if (_timerSet)
-                {
-                    TimeEndPeriod(1);
-                    _timerSet = false;
-                }
-
-                ApplyGamePriority(NORMAL_PRIORITY_CLASS);
-            }
-            catch { }
+            if (!_on) return;
+            _on = false;
+            timeEndPeriod(1);
+            SetPriority(ProcessPriorityClass.Normal);
+            SetDvr(_oldDvr, false);
         }
 
         public static void Refresh()
         {
-            if (!_enabled) return;
-            try { ApplyGamePriority(HIGH_PRIORITY_CLASS); } catch { }
+            if (!_on || Environment.TickCount64 - _last < 3000) return;
+            _last = Environment.TickCount64;
+            SetPriority(ProcessPriorityClass.High);
         }
 
         public static void Shutdown() => Disable();
 
-        private static bool IsGameName(string name)
+        static void SetPriority(ProcessPriorityClass priority)
         {
-            if (string.IsNullOrEmpty(name)) return false;
-            if (name.Equals("ROB_RUN", StringComparison.OrdinalIgnoreCase)) return true;
-            if (name.Equals("RobRun", StringComparison.OrdinalIgnoreCase)) return true;
-            if (name.Equals("ROBRUN", StringComparison.OrdinalIgnoreCase)) return true;
-            if (name.Equals("RobRun-Win64-Shipping", StringComparison.OrdinalIgnoreCase)) return true;
-            if (name.Equals("RobRunGame", StringComparison.OrdinalIgnoreCase)) return true;
-            if (name.Equals("win64_shipping", StringComparison.OrdinalIgnoreCase)) return true;
-            if (name.IndexOf("RobRun", StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            return false;
-        }
-
-        private static void ApplyGamePriority(uint priorityClass)
-        {
-            try
+            foreach (var p in Process.GetProcesses())
             {
-                foreach (var proc in Process.GetProcesses())
+                try
                 {
-                    try
-                    {
-                        if (IsGameName(proc.ProcessName))
-                        {
-                            SetPriorityClass(proc.Handle, priorityClass);
-                            SetProcessPriorityBoost(proc.Handle, true);
-                        }
-                    }
-                    catch { }
-                    finally { proc.Dispose(); }
+                    string n = p.ProcessName.Replace("_", "").Replace(" ", "");
+                    if (n.StartsWith("RobRun", StringComparison.OrdinalIgnoreCase) &&
+                        p.Id != Environment.ProcessId && !n.EndsWith("Redux", StringComparison.OrdinalIgnoreCase))
+                        p.PriorityClass = priority;
                 }
+                catch { } // нет доступа к процессу
+                finally { p.Dispose(); }
             }
-            catch { }
         }
 
-        private static void DisableGameDvrRegistry()
+        static void SetDvr(object value, bool remember)
         {
             try
             {
-                using (var key = Registry.CurrentUser.OpenSubKey(
-                    @"System\GameConfigStore", writable: true))
-                {
-                    if (key != null)
-                    {
-                        key.SetValue("GameDVR_Enabled", 0, RegistryValueKind.DWord);
-                        key.SetValue("GameDVR_FSEBehaviorMode", 2, RegistryValueKind.DWord);
-                        key.SetValue("GameDVR_HonorUserFSEBehaviorMode", 1, RegistryValueKind.DWord);
-                        key.SetValue("GameDVR_DXGIHonorFSEWindowsCompatible", 1, RegistryValueKind.DWord);
-                        key.SetValue("GameDVR_EFSEFeatureFlags", 0, RegistryValueKind.DWord);
-                    }
-                }
-
-                using (var key = Registry.CurrentUser.OpenSubKey(
-                    @"Software\Microsoft\Windows\CurrentVersion\GameDVR", writable: true))
-                {
-                    if (key != null)
-                    {
-                        key.SetValue("AppCaptureEnabled", 0, RegistryValueKind.DWord);
-                        key.SetValue("HistoricalCaptureEnabled", 0, RegistryValueKind.DWord);
-                    }
-                }
-            }
-            catch { }
-        }
-
-        private static void SetGpuPreferenceRegistry()
-        {
-            try
-            {
-                using var key = Registry.CurrentUser.CreateSubKey(
-                    @"Software\Microsoft\DirectX\UserGpuPreferences");
+                using var key = Registry.CurrentUser.OpenSubKey(@"System\GameConfigStore", true);
                 if (key == null) return;
-
-                string[] exes =
-                {
-                    "ROB_RUN.exe",
-                    "RobRun.exe",
-                    "RobRun-Win64-Shipping.exe",
-                    "RobRunGame.exe"
-                };
-
-                foreach (var exe in exes)
-                    key.SetValue(exe, "GpuPreference=2;", RegistryValueKind.String);
-            }
-            catch { }
-        }
-
-        private static void EnableHagsRegistry()
-        {
-            try
-            {
-                using var key = Registry.LocalMachine.OpenSubKey(
-                    @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", writable: true);
-                if (key == null) return;
-
-                key.SetValue("HwSchMode", 2, RegistryValueKind.DWord);
+                if (remember) _oldDvr = key.GetValue("GameDVR_Enabled");
+                if (value != null) key.SetValue("GameDVR_Enabled", value, RegistryValueKind.DWord);
             }
             catch { }
         }
