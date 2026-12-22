@@ -1,163 +1,142 @@
 using System;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Shapes;
-using System.Windows.Threading;
 
 namespace ROBRUNRedux
 {
-    public partial class OverlayWindow : Window
+    public partial class MainWindow : Window
     {
-        private const int GWL_EXSTYLE = -20;
-        private const int WS_EX_TRANSPARENT = 0x20;
-        private const int WS_EX_TOOLWINDOW = 0x80;
-        private const int WS_EX_NOACTIVATE = 0x08000000;
-        private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
-        private const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOACTIVATE = 0x0010, SWP_SHOWWINDOW = 0x0040;
+        private bool _isLoading = true;
 
-        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")] private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
-        [DllImport("user32.dll", EntryPoint = "GetWindowLong")] private static extern IntPtr GetWindowLongPtr32(IntPtr hWnd, int nIndex);
-        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")] private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-        [DllImport("user32.dll", EntryPoint = "SetWindowLong")] private static extern IntPtr SetWindowLongPtr32(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-        [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
-        [DllImport("user32.dll")] private static extern int GetSystemMetrics(int nIndex);
-        private const int SM_CXSCREEN = 0, SM_CYSCREEN = 1;
-
-        private static IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex) => IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, nIndex) : GetWindowLongPtr32(hWnd, nIndex);
-        private static IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong) => IntPtr.Size == 8 ? SetWindowLongPtr64(hWnd, nIndex, dwNewLong) : SetWindowLongPtr32(hWnd, nIndex, dwNewLong);
-
-        private readonly DispatcherTimer _skyTimer;
-        private IntPtr _hwnd = IntPtr.Zero;
-
-        public OverlayWindow()
+        public MainWindow()
         {
             InitializeComponent();
-            Settings.Changed += OnSettingsChanged;
-            Loaded += (_, __) => { ForceTopmost(); RedrawCrosshair(); ApplySky(); };
-            SizeChanged += (_, __) => { RedrawCrosshair(); ApplySky(); };
-            Closed += (_, __) => { Settings.Changed -= OnSettingsChanged; _skyTimer?.Stop(); };
-
-            _skyTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(150) };
-            _skyTimer.Tick += SkyTimer_Tick;
-            _skyTimer.Start();
+            SyncFromSettings();
+            _isLoading = false;
+            GammaRamp.ApplyFromSettings();
         }
 
-        protected override void OnSourceInitialized(EventArgs e)
+        private void SyncFromSettings()
         {
-            base.OnSourceInitialized(e);
-            _hwnd = new WindowInteropHelper(this).Handle;
-            IntPtr ex = GetWindowLongPtr(_hwnd, GWL_EXSTYLE);
-            long style = ex.ToInt64() | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-            SetWindowLongPtr(_hwnd, GWL_EXSTYLE, new IntPtr(style));
-            ForceTopmost();
-        }
-
-        private void ForceTopmost() { if (_hwnd != IntPtr.Zero) SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); }
-        private void OnSettingsChanged() => Dispatcher.BeginInvoke(new Action(() => { ForceTopmost(); RedrawCrosshair(); ApplySky(); }));
-
-        private void RedrawCrosshair()
-        {
-            CrosshairCanvas.Children.Clear();
-            if (!Settings.CrosshairEnabled || !GameDetector.IsGameActive()) return;
-            double w = CrosshairCanvas.ActualWidth, h = CrosshairCanvas.ActualHeight;
-            if (w <= 0 || h <= 0) return;
-            double cx = w / 2.0, cy = h / 2.0;
-            Color color = Settings.CrosshairColor;
-            color.A = (byte)Math.Clamp(255.0 * Settings.CrosshairOpacity, 0, 255);
-            int style = Settings.CrosshairStyle;
-            if (style == 0) DrawDot(cx, cy, Settings.CrosshairSize, color);
-            else if (style == 1) DrawCross(cx, cy, Settings.CrosshairSize, Settings.CrosshairThickness, Settings.CrosshairGap, color);
-            else if (style == 2) { DrawCross(cx, cy, Settings.CrosshairSize, Settings.CrosshairThickness, Settings.CrosshairGap, color); DrawDot(cx, cy, Math.Max(2.0, Settings.CrosshairThickness * 2.0), color); }
-            else if (style == 3) DrawCircle(cx, cy, Settings.CrosshairSize, Settings.CrosshairThickness, color);
-        }
-
-        private void DrawLine(Canvas canvas, double x1, double y1, double x2, double y2, double thickness, Color color)
-        {
-            double opacity = color.A / 255.0;
-            if (Settings.CrosshairOutline)
-                canvas.Children.Add(new Line { X1 = x1, Y1 = y1, X2 = x2, Y2 = y2, Stroke = Brushes.Black, StrokeThickness = thickness + 2.0, StrokeStartLineCap = PenLineCap.Flat, StrokeEndLineCap = PenLineCap.Flat, Opacity = opacity });
-            canvas.Children.Add(new Line { X1 = x1, Y1 = y1, X2 = x2, Y2 = y2, Stroke = new SolidColorBrush(color), StrokeThickness = thickness, StrokeStartLineCap = PenLineCap.Flat, StrokeEndLineCap = PenLineCap.Flat });
-        }
-
-        private void DrawDot(double cx, double cy, double diameter, Color color)
-        {
-            double r = diameter / 2.0, opacity = color.A / 255.0;
-            if (Settings.CrosshairOutline)
-            {
-                var ol = new Ellipse { Width = diameter + 2.0, Height = diameter + 2.0, Fill = Brushes.Black, Opacity = opacity };
-                Canvas.SetLeft(ol, cx - r - 1.0); Canvas.SetTop(ol, cy - r - 1.0); CrosshairCanvas.Children.Add(ol);
-            }
-            var dot = new Ellipse { Width = diameter, Height = diameter, Fill = new SolidColorBrush(color) };
-            Canvas.SetLeft(dot, cx - r); Canvas.SetTop(dot, cy - r); CrosshairCanvas.Children.Add(dot);
-        }
-
-        private void DrawCross(double cx, double cy, double size, double thickness, double gap, Color color)
-        {
-            DrawLine(CrosshairCanvas, cx, cy - gap - size, cx, cy - gap, thickness, color);
-            DrawLine(CrosshairCanvas, cx, cy + gap, cx, cy + gap + size, thickness, color);
-            DrawLine(CrosshairCanvas, cx - gap - size, cy, cx - gap, cy, thickness, color);
-            DrawLine(CrosshairCanvas, cx + gap, cy, cx + gap + size, cy, thickness, color);
-        }
-
-        private void DrawCircle(double cx, double cy, double diameter, double thickness, Color color)
-        {
-            double opacity = color.A / 255.0, outerSize = diameter + thickness;
-            if (Settings.CrosshairOutline)
-            {
-                var ol = new Ellipse { Width = outerSize + 2.0, Height = outerSize + 2.0, Stroke = Brushes.Black, StrokeThickness = thickness + 2.0, Opacity = opacity };
-                Canvas.SetLeft(ol, cx - outerSize / 2.0 - 1.0); Canvas.SetTop(ol, cy - outerSize / 2.0 - 1.0); CrosshairCanvas.Children.Add(ol);
-            }
-            var circle = new Ellipse { Width = outerSize, Height = outerSize, Stroke = new SolidColorBrush(color), StrokeThickness = thickness };
-            Canvas.SetLeft(circle, cx - outerSize / 2.0); Canvas.SetTop(circle, cy - outerSize / 2.0); CrosshairCanvas.Children.Add(circle);
-        }
-
-        private void ApplySky()
-        {
-            if (!Settings.SkyEnabled || !GameDetector.IsGameActive())
-            {
-                SkyStopTop.Color = Colors.Transparent; SkyStopBottom.Color = Colors.Transparent; SetSkyHeight(0, true); return;
-            }
-            Color color = Settings.SkyColor; color.A = (byte)Math.Clamp(255.0 * Settings.SkyOpacity, 0, 255);
-            SkyStopTop.Color = color; SkyStopBottom.Color = Color.FromArgb(0, color.R, color.G, color.B);
-            if (!Settings.SkyAuto) { double target = RootGrid.ActualHeight * Settings.SkyHeightPercent; SetSkyHeight(target, true); }
-        }
-
-        private void SetSkyHeight(double height, bool animate)
-        {
-            if (animate)
-            {
-                var anim = new DoubleAnimation { To = height, Duration = TimeSpan.FromMilliseconds(250), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
-                SkyRect.BeginAnimation(FrameworkElement.HeightProperty, anim);
-            }
-            else { SkyRect.BeginAnimation(FrameworkElement.HeightProperty, null); SkyRect.Height = height; }
-        }
-
-        private void SkyTimer_Tick(object sender, EventArgs e)
-        {
-            ForceTopmost();
-            if (!Settings.SkyEnabled || !Settings.SkyAuto || !GameDetector.IsGameActive()) return;
+            _isLoading = true;
             try
             {
-                int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
-                if (w <= 0 || h <= 0) return;
-                int cx = w / 2;
-                Color c1 = ScreenSampler.GetPixelAt(cx, (int)(h * 0.15));
-                Color c2 = ScreenSampler.GetPixelAt(cx, (int)(h * 0.50));
-                Color c3 = ScreenSampler.GetPixelAt(cx, (int)(h * 0.80));
-                double heightPercent = IsSkyLike(c3) ? 1.00 : IsSkyLike(c2) ? 0.60 : IsSkyLike(c1) ? 0.35 : 0.00;
-                SetSkyHeight(RootGrid.ActualHeight * heightPercent, true);
+                CrosshairToggle.IsChecked = Settings.CrosshairEnabled;
+                SizeSlider.Value = Settings.CrosshairSize;
+                ThicknessSlider.Value = Settings.CrosshairThickness;
+                GapSlider.Value = Settings.CrosshairGap;
+                OpacitySlider.Value = Settings.CrosshairOpacity * 100.0;
+                OutlineToggle.IsChecked = Settings.CrosshairOutline;
+                SkyToggle.IsChecked = Settings.SkyEnabled;
+                SkyAutoToggle.IsChecked = Settings.SkyAuto;
+                SkyOpacitySlider.Value = Settings.SkyOpacity * 100.0;
+                SkyHeightSlider.Value = Settings.SkyHeightPercent * 100.0;
+                UpdateGammaUI();
             }
-            catch { }
+            finally { _isLoading = false; }
         }
 
-        private static bool IsSkyLike(Color c)
+        private void UpdateGammaUI()
         {
-            int avg = (c.R + c.G + c.B) / 3;
-            return avg > 110 && c.B >= c.R - 10;
+            BrightnessSlider.Value = Math.Round(Settings.GammaBrightness * 100);
+            ContrastSlider.Value = Math.Round(Settings.GammaContrast * 100);
+            RedSlider.Value = Math.Round(Settings.GammaR * 100);
+            GreenSlider.Value = Math.Round(Settings.GammaG * 100);
+            BlueSlider.Value = Math.Round(Settings.GammaB * 100);
+            BrightnessText.Text = $"{Math.Round(Settings.GammaBrightness * 100)}%";
+            ContrastText.Text = $"{Math.Round(Settings.GammaContrast * 100)}%";
+            RedText.Text = $"{Math.Round(Settings.GammaR * 100)}%";
+            GreenText.Text = $"{Math.Round(Settings.GammaG * 100)}%";
+            BlueText.Text = $"{Math.Round(Settings.GammaB * 100)}%";
         }
+
+        private void Close_Click(object sender, RoutedEventArgs e) => Close();
+        private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+        // Прицел
+        private void CrosshairToggle_Click(object sender, RoutedEventArgs e)
+        { if (_isLoading) return; Settings.CrosshairEnabled = CrosshairToggle.IsChecked == true; Settings.Notify(); }
+
+        private void SizeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        { SizeText.Text = $"{(int)e.NewValue}"; if (_isLoading) return; Settings.CrosshairSize = e.NewValue; Settings.Notify(); }
+
+        private void ThicknessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        { ThicknessText.Text = $"{(int)e.NewValue}"; if (_isLoading) return; Settings.CrosshairThickness = e.NewValue; Settings.Notify(); }
+
+        private void GapSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        { GapText.Text = $"{(int)e.NewValue}"; if (_isLoading) return; Settings.CrosshairGap = e.NewValue; Settings.Notify(); }
+
+        private void OutlineToggle_Click(object sender, RoutedEventArgs e)
+        { if (_isLoading) return; Settings.CrosshairOutline = OutlineToggle.IsChecked == true; Settings.Notify(); }
+
+        private void CHStyle_Checked(object sender, RoutedEventArgs e)
+        { if (_isLoading) return; if (sender is RadioButton rb && int.TryParse(rb.Tag?.ToString(), out int style)) { Settings.CrosshairStyle = style; Settings.Notify(); } }
+
+        private void CrosshairColor_Click(object sender, MouseButtonEventArgs e)
+        { if (sender is Border b && b.Tag is string hex) { try { Settings.CrosshairColor = (Color)ColorConverter.ConvertFromString(hex); Settings.Notify(); } catch { } } }
+
+        // Небо
+        private void SkyToggle_Click(object sender, RoutedEventArgs e)
+        { if (_isLoading) return; Settings.SkyEnabled = SkyToggle.IsChecked == true; Settings.Notify(); }
+
+        private void SkyAutoToggle_Click(object sender, RoutedEventArgs e)
+        { if (_isLoading) return; Settings.SkyAuto = SkyAutoToggle.IsChecked == true; Settings.Notify(); }
+
+        private void SkyOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        { SkyOpacityText.Text = $"{(int)e.NewValue}%"; if (_isLoading) return; Settings.SkyOpacity = e.NewValue / 100.0; Settings.Notify(); }
+
+        private void SkyHeightSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        { SkyHeightText.Text = $"{(int)e.NewValue}%"; if (_isLoading) return; Settings.SkyHeightPercent = e.NewValue / 100.0; Settings.Notify(); }
+
+        private void SkyColor_Click(object sender, MouseButtonEventArgs e)
+        { if (sender is Border b && b.Tag is string hex) { try { Settings.SkyColor = (Color)ColorConverter.ConvertFromString(hex); Settings.Notify(); } catch { } } }
+
+        // Гамма
+        private void ApplyGammaProfile(double b, double c, double r, double g, double bl)
+        {
+            Settings.GammaBrightness = b; Settings.GammaContrast = c; Settings.GammaR = r; Settings.GammaG = g; Settings.GammaB = bl;
+            _isLoading = true; UpdateGammaUI(); _isLoading = false; GammaRamp.ApplyFromSettings();
+        }
+        private void ProfileDay_Click(object sender, RoutedEventArgs e) => ApplyGammaProfile(1.02, 1.15, 1.05, 1.00, 0.95);
+        private void ProfileMotel_Click(object sender, RoutedEventArgs e) => ApplyGammaProfile(1.20, 0.95, 1.08, 1.00, 0.92);
+        private void ProfileSunset_Click(object sender, RoutedEventArgs e) => ApplyGammaProfile(1.08, 1.05, 1.15, 0.98, 0.85);
+        private void ProfileReset_Click(object sender, RoutedEventArgs e) => ApplyGammaProfile(1.00, 1.00, 1.00, 1.00, 1.00);
+
+        private void GammaSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_isLoading) return;
+            Settings.GammaBrightness = BrightnessSlider.Value / 100.0;
+            Settings.GammaContrast = ContrastSlider.Value / 100.0;
+            Settings.GammaR = RedSlider.Value / 100.0;
+            Settings.GammaG = GreenSlider.Value / 100.0;
+            Settings.GammaB = BlueSlider.Value / 100.0;
+            BrightnessText.Text = $"{(int)BrightnessSlider.Value}%";
+            ContrastText.Text = $"{(int)ContrastSlider.Value}%";
+            RedText.Text = $"{(int)RedSlider.Value}%";
+            GreenText.Text = $"{(int)GreenSlider.Value}%";
+            BlueText.Text = $"{(int)BlueSlider.Value}%";
+            GammaRamp.ApplyFromSettings();
+        }
+
+        private void OpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        { OpacityText.Text = $"{(int)e.NewValue}%"; if (_isLoading) return; Settings.CrosshairOpacity = e.NewValue / 100.0; Settings.Notify(); }
+
+        // Пресеты
+        private void PresetOff_Click(object sender, RoutedEventArgs e) { ApplyGammaProfile(1, 1, 1, 1, 1); }
+        private void PresetNight_Click(object sender, RoutedEventArgs e) { ApplyGammaProfile(1.15, 1.05, 0.95, 1.0, 1.1); }
+        private void PresetSunset_Click(object sender, RoutedEventArgs e) { ApplyGammaProfile(1.1, 1.05, 1.15, 0.98, 0.9); }
+        private void PresetClear_Click(object sender, RoutedEventArgs e) { ApplyGammaProfile(1.05, 1.1, 1.02, 1.02, 1.02); }
+
+        // FPS буст
+        private void FpsBoostToggle_Click(object sender, RoutedEventArgs e)
+        { Settings.FpsBoostEnabled = FpsBoostToggle.IsChecked == true; Settings.Notify(); }
+
+        // Утилиты
+        private void FindGame_Click(object sender, RoutedEventArgs e)
+        { UtilStatus.Text = GameDetector.IsGameActive() ? "ROB RUN найден!" : "ROB RUN не активен."; }
+        private void ClearCache_Click(object sender, RoutedEventArgs e) { UtilStatus.Text = "Кэш очищен (заглушка)."; }
+        private void CheckFiles_Click(object sender, RoutedEventArgs e) { UtilStatus.Text = "Файлы в порядке (заглушка)."; }
     }
 }
