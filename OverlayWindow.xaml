@@ -1,11 +1,18 @@
 <Window x:Class="ROBRUNRedux.OverlayWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        Topmost="True" ShowInTaskbar="False" ShowActivated="False"
-        ResizeMode="NoResize" IsHitTestVisible="False">
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        IsHitTestVisible="False"
+        Focusable="False">
     <Grid>
-        <Image x:Name="SkyImage" Stretch="Fill" RenderOptions.BitmapScalingMode="Linear"/>
-        <Canvas x:Name="CrosshairCanvas"/>
+        <Image x:Name="OverlayImage"
+               Stretch="Fill"
+               RenderOptions.BitmapScalingMode="Linear"
+               SnapsToDevicePixels="False"/>
     </Grid>
 </Window>
