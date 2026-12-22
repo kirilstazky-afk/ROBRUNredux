@@ -12,7 +12,6 @@ namespace ROBRUNRedux
     {
         private bool _isLoading = true;
 
-        // ---- Win32 HotKey (Home / Insert — скрыть/показать меню) ----
         private const int WM_HOTKEY = 0x0312;
         private const int HOTKEY_HOME = 9100;
         private const int HOTKEY_INSERT = 9101;
@@ -58,6 +57,7 @@ namespace ROBRUNRedux
             }
             catch { }
 
+            FpsBooster.Shutdown();
             GammaRamp.Reset();
             base.OnClosed(e);
         }
@@ -69,16 +69,8 @@ namespace ROBRUNRedux
                 int id = wParam.ToInt32();
                 if (id == HOTKEY_HOME || id == HOTKEY_INSERT)
                 {
-                    if (Visibility == Visibility.Visible)
-                    {
-                        Hide();
-                    }
-                    else
-                    {
-                        Show();
-                        WindowState = WindowState.Normal;
-                        Activate();
-                    }
+                    if (Visibility == Visibility.Visible) Hide();
+                    else { Show(); WindowState = WindowState.Normal; Activate(); }
                     handled = true;
                 }
             }
@@ -102,12 +94,14 @@ namespace ROBRUNRedux
                 SkyOpacitySlider.Value = Settings.SkyOpacity * 100.0;
                 SkyHeightSlider.Value = Settings.SkyHeightPercent * 100.0;
 
+                if (SoundDefaultRadio != null) SoundDefaultRadio.IsChecked = !Settings.SoundReduxEnabled;
+                if (SoundReduxRadio != null) SoundReduxRadio.IsChecked = Settings.SoundReduxEnabled;
+
+                if (FpsBoostToggle != null) FpsBoostToggle.IsChecked = Settings.FpsBoostEnabled;
+
                 UpdateGammaUI();
             }
-            finally
-            {
-                _isLoading = false;
-            }
+            finally { _isLoading = false; }
         }
 
         private void UpdateGammaUI()
@@ -127,105 +121,54 @@ namespace ROBRUNRedux
 
         private void Header_MouseDown(object sender, MouseButtonEventArgs e)
         {
-            if (e.ChangedButton == MouseButton.Left)
-            {
-                DragMove();
-            }
+            if (e.ChangedButton == MouseButton.Left) DragMove();
         }
 
         private void Close_Click(object sender, RoutedEventArgs e) => Close();
         private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
         private void CrosshairToggle_Click(object sender, RoutedEventArgs e)
-        {
-            if (_isLoading) return;
-            Settings.CrosshairEnabled = CrosshairToggle.IsChecked == true;
-            Settings.Notify();
-        }
+        { if (_isLoading) return; Settings.CrosshairEnabled = CrosshairToggle.IsChecked == true; Settings.Notify(); }
 
         private void SizeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            if (SizeText != null) SizeText.Text = $"{(int)e.NewValue}";
-            if (_isLoading) return;
-            Settings.CrosshairSize = e.NewValue;
-            Settings.Notify();
-        }
+        { if (SizeText != null) SizeText.Text = $"{(int)e.NewValue}"; if (_isLoading) return; Settings.CrosshairSize = e.NewValue; Settings.Notify(); }
 
         private void ThicknessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            if (ThicknessText != null) ThicknessText.Text = $"{(int)e.NewValue}";
-            if (_isLoading) return;
-            Settings.CrosshairThickness = e.NewValue;
-            Settings.Notify();
-        }
+        { if (ThicknessText != null) ThicknessText.Text = $"{(int)e.NewValue}"; if (_isLoading) return; Settings.CrosshairThickness = e.NewValue; Settings.Notify(); }
 
         private void GapSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            if (GapText != null) GapText.Text = $"{(int)e.NewValue}";
-            if (_isLoading) return;
-            Settings.CrosshairGap = e.NewValue;
-            Settings.Notify();
-        }
+        { if (GapText != null) GapText.Text = $"{(int)e.NewValue}"; if (_isLoading) return; Settings.CrosshairGap = e.NewValue; Settings.Notify(); }
 
         private void OutlineToggle_Click(object sender, RoutedEventArgs e)
-        {
-            if (_isLoading) return;
-            Settings.CrosshairOutline = OutlineToggle.IsChecked == true;
-            Settings.Notify();
-        }
+        { if (_isLoading) return; Settings.CrosshairOutline = OutlineToggle.IsChecked == true; Settings.Notify(); }
 
         private void CHStyle_Checked(object sender, RoutedEventArgs e)
         {
             if (_isLoading) return;
             if (sender is RadioButton rb && int.TryParse(rb.Tag?.ToString(), out int style))
-            {
-                Settings.CrosshairStyle = style;
-                Settings.Notify();
-            }
+            { Settings.CrosshairStyle = style; Settings.Notify(); }
         }
 
         private void CrosshairColor_Click(object sender, MouseButtonEventArgs e)
         {
             if (sender is Border b && b.Tag is string hex)
             {
-                try
-                {
-                    Settings.CrosshairColor = (Color)ColorConverter.ConvertFromString(hex);
-                    Settings.Notify();
-                }
+                try { Settings.CrosshairColor = (Color)ColorConverter.ConvertFromString(hex); Settings.Notify(); }
                 catch { }
             }
         }
 
         private void SkyToggle_Click(object sender, RoutedEventArgs e)
-        {
-            if (_isLoading) return;
-            Settings.SkyEnabled = SkyToggle.IsChecked == true;
-            Settings.Notify();
-        }
+        { if (_isLoading) return; Settings.SkyEnabled = SkyToggle.IsChecked == true; Settings.Notify(); }
 
         private void SkyAutoToggle_Click(object sender, RoutedEventArgs e)
-        {
-            if (_isLoading) return;
-            Settings.SkyAuto = SkyAutoToggle.IsChecked == true;
-            Settings.Notify();
-        }
+        { if (_isLoading) return; Settings.SkyAuto = SkyAutoToggle.IsChecked == true; Settings.Notify(); }
 
         private void SkyOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            if (SkyOpacityText != null) SkyOpacityText.Text = $"{(int)e.NewValue}%";
-            if (_isLoading) return;
-            Settings.SkyOpacity = e.NewValue / 100.0;
-            Settings.Notify();
-        }
+        { if (SkyOpacityText != null) SkyOpacityText.Text = $"{(int)e.NewValue}%"; if (_isLoading) return; Settings.SkyOpacity = e.NewValue / 100.0; Settings.Notify(); }
 
         private void SkyHeightSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            if (SkyHeightText != null) SkyHeightText.Text = $"{(int)e.NewValue}%";
-            if (_isLoading) return;
-            Settings.SkyHeightPercent = e.NewValue / 100.0;
-            Settings.Notify();
-        }
+        { if (SkyHeightText != null) SkyHeightText.Text = $"{(int)e.NewValue}%"; if (_isLoading) return; Settings.SkyHeightPercent = e.NewValue / 100.0; Settings.Notify(); }
 
         private void SkyColor_Click(object sender, MouseButtonEventArgs e)
         {
@@ -234,6 +177,8 @@ namespace ROBRUNRedux
                 try
                 {
                     Settings.SkyColor = (Color)ColorConverter.ConvertFromString(hex);
+                    Settings.SkyPreset = -1;
+                    Settings.SkyEnabled = true;
                     Settings.Notify();
                 }
                 catch { }
@@ -280,37 +225,74 @@ namespace ROBRUNRedux
         }
 
         private void OpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        { if (OpacityText != null) OpacityText.Text = $"{(int)e.NewValue}%"; if (_isLoading) return; Settings.CrosshairOpacity = e.NewValue / 100.0; Settings.Notify(); }
+
+        private void PresetOff_Click(object sender, RoutedEventArgs e)
         {
-            if (OpacityText != null) OpacityText.Text = $"{(int)e.NewValue}%";
-            if (_isLoading) return;
-            Settings.CrosshairOpacity = e.NewValue / 100.0;
+            Settings.SkyEnabled = false; Settings.SkyPreset = 0;
+            if (SkyToggle != null) SkyToggle.IsChecked = false;
+            ApplyGammaProfile(1.0, 1.0, 1.0, 1.0, 1.0);
             Settings.Notify();
         }
 
-        private void PresetOff_Click(object sender, RoutedEventArgs e) => ApplyGammaProfile(1.0, 1.0, 1.0, 1.0, 1.0);
-        private void PresetNight_Click(object sender, RoutedEventArgs e) => ApplyGammaProfile(1.15, 1.05, 0.95, 1.0, 1.1);
-        private void PresetSunset_Click(object sender, RoutedEventArgs e) => ApplyGammaProfile(1.1, 1.05, 1.15, 0.98, 0.9);
-        private void PresetClear_Click(object sender, RoutedEventArgs e) => ApplyGammaProfile(1.05, 1.1, 1.02, 1.02, 1.02);
+        private void PresetNight_Click(object sender, RoutedEventArgs e)
+        {
+            Settings.SkyEnabled = true; Settings.SkyAuto = true; Settings.SkyPreset = 1; Settings.SkyOpacity = 0.75;
+            if (SkyToggle != null) SkyToggle.IsChecked = true;
+            if (SkyAutoToggle != null) SkyAutoToggle.IsChecked = true;
+            if (SkyOpacitySlider != null) SkyOpacitySlider.Value = 75;
+            ApplyGammaProfile(1.15, 1.05, 0.95, 1.0, 1.1);
+            Settings.Notify();
+        }
+
+        private void PresetSunset_Click(object sender, RoutedEventArgs e)
+        {
+            Settings.SkyEnabled = true; Settings.SkyAuto = true; Settings.SkyPreset = 2; Settings.SkyOpacity = 0.70;
+            if (SkyToggle != null) SkyToggle.IsChecked = true;
+            if (SkyAutoToggle != null) SkyAutoToggle.IsChecked = true;
+            if (SkyOpacitySlider != null) SkyOpacitySlider.Value = 70;
+            ApplyGammaProfile(1.1, 1.05, 1.15, 0.98, 0.9);
+            Settings.Notify();
+        }
+
+        private void PresetClear_Click(object sender, RoutedEventArgs e)
+        {
+            Settings.SkyEnabled = true; Settings.SkyAuto = true; Settings.SkyPreset = 0; Settings.SkyOpacity = 0.60;
+            if (SkyToggle != null) SkyToggle.IsChecked = true;
+            if (SkyAutoToggle != null) SkyAutoToggle.IsChecked = true;
+            if (SkyOpacitySlider != null) SkyOpacitySlider.Value = 60;
+            ApplyGammaProfile(1.05, 1.1, 1.02, 1.02, 1.02);
+            Settings.Notify();
+        }
 
         private void FpsBoostToggle_Click(object sender, RoutedEventArgs e)
         {
             Settings.FpsBoostEnabled = FpsBoostToggle.IsChecked == true;
+            if (Settings.FpsBoostEnabled) FpsBooster.Enable();
+            else FpsBooster.Disable();
             Settings.Notify();
         }
 
         private void FindGame_Click(object sender, RoutedEventArgs e)
-        {
-            UtilStatus.Text = GameDetector.IsGameActive() ? "ROB RUN найден!" : "ROB RUN не активен.";
-        }
+            => UtilStatus.Text = GameDetector.IsGameActive() ? "ROB RUN найден!" : "ROB RUN не активен.";
 
         private void ClearCache_Click(object sender, RoutedEventArgs e)
-        {
-            UtilStatus.Text = "Кэш очищен.";
-        }
+            => UtilStatus.Text = "Кэш очищен.";
 
         private void CheckFiles_Click(object sender, RoutedEventArgs e)
+            => UtilStatus.Text = "Файлы в порядке.";
+
+        private void SoundRadio_Checked(object sender, RoutedEventArgs e)
         {
-            UtilStatus.Text = "Файлы в порядке.";
+            if (_isLoading) return;
+            Settings.SoundReduxEnabled = SoundReduxRadio?.IsChecked == true;
+            Settings.Notify();
+        }
+
+        private void PlaySoundPreview_Click(object sender, RoutedEventArgs e)
+        {
+            if (Settings.SoundReduxEnabled) AudioDucker.PlayRedux();
+            else AudioDucker.PlayDefault();
         }
     }
 }
