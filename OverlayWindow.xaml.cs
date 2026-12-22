@@ -12,6 +12,7 @@ namespace ROBRUNRedux
 {
     public partial class OverlayWindow : Window
     {
+        // ---- Win32 ----
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TRANSPARENT = 0x20;
         private const int WS_EX_LAYERED = 0x80000;
@@ -31,7 +32,14 @@ namespace ROBRUNRedux
         private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
         [DllImport("user32.dll", SetLastError = true)]
-        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+        private static extern bool SetWindowPos(
+            IntPtr hWnd,
+            IntPtr hWndInsertAfter,
+            int X,
+            int Y,
+            int cx,
+            int cy,
+            uint uFlags);
 
         [DllImport("user32.dll")]
         private static extern int GetSystemMetrics(int nIndex);
@@ -61,6 +69,12 @@ namespace ROBRUNRedux
                 ApplySky();
             };
 
+            Closed += (_, __) =>
+            {
+                Settings.Changed -= OnSettingsChanged;
+                _skyTimer?.Stop();
+            };
+
             _skyTimer = new DispatcherTimer(DispatcherPriority.Background)
             {
                 Interval = TimeSpan.FromMilliseconds(150)
@@ -77,6 +91,7 @@ namespace ROBRUNRedux
             int ex = GetWindowLong(_hwnd, GWL_EXSTYLE);
             ex |= WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
             SetWindowLong(_hwnd, GWL_EXSTYLE, ex);
+
             ForceTopmost();
         }
 
@@ -84,7 +99,14 @@ namespace ROBRUNRedux
         {
             if (_hwnd != IntPtr.Zero)
             {
-                SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                SetWindowPos(
+                    _hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             }
         }
 
@@ -102,11 +124,17 @@ namespace ROBRUNRedux
         private void RedrawCrosshair()
         {
             CrosshairCanvas.Children.Clear();
-            if (!Settings.CrosshairEnabled) return;
+            if (!Settings.CrosshairEnabled)
+            {
+                return;
+            }
 
             double w = CrosshairCanvas.ActualWidth;
             double h = CrosshairCanvas.ActualHeight;
-            if (w <= 0 || h <= 0) return;
+            if (w <= 0 || h <= 0)
+            {
+                return;
+            }
 
             double cx = w / 2.0;
             double cy = h / 2.0;
@@ -117,27 +145,46 @@ namespace ROBRUNRedux
             double size = Settings.CrosshairSize;
             double thickness = Settings.CrosshairThickness;
             double gap = Settings.CrosshairGap;
-
             int style = Settings.CrosshairStyle;
 
-            if (style == 0) DrawDot(cx, cy, size, color);
-            else if (style == 1) DrawCross(cx, cy, size, thickness, gap, color);
+            if (style == 0)
+            {
+                DrawDot(cx, cy, size, color);
+            }
+            else if (style == 1)
+            {
+                DrawCross(cx, cy, size, thickness, gap, color);
+            }
             else if (style == 2)
             {
                 DrawCross(cx, cy, size, thickness, gap, color);
                 DrawDot(cx, cy, Math.Max(2.0, thickness * 2.0), color);
             }
-            else if (style == 3) DrawCircle(cx, cy, size, thickness, color);
+            else if (style == 3)
+            {
+                DrawCircle(cx, cy, size, thickness, color);
+            }
         }
 
-        private void DrawLine(Canvas canvas, double x1, double y1, double x2, double y2, double thickness, Color color)
+        private void DrawLine(
+            Canvas canvas,
+            double x1,
+            double y1,
+            double x2,
+            double y2,
+            double thickness,
+            Color color)
         {
             double opacity = color.A / 255.0;
+
             if (Settings.CrosshairOutline)
             {
                 canvas.Children.Add(new Line
                 {
-                    X1 = x1, Y1 = y1, X2 = x2, Y2 = y2,
+                    X1 = x1,
+                    Y1 = y1,
+                    X2 = x2,
+                    Y2 = y2,
                     Stroke = Brushes.Black,
                     StrokeThickness = thickness + 2.0,
                     StrokeStartLineCap = PenLineCap.Flat,
@@ -145,9 +192,13 @@ namespace ROBRUNRedux
                     Opacity = opacity
                 });
             }
+
             canvas.Children.Add(new Line
             {
-                X1 = x1, Y1 = y1, X2 = x2, Y2 = y2,
+                X1 = x1,
+                Y1 = y1,
+                X2 = x2,
+                Y2 = y2,
                 Stroke = new SolidColorBrush(color),
                 StrokeThickness = thickness,
                 StrokeStartLineCap = PenLineCap.Flat,
@@ -159,20 +210,39 @@ namespace ROBRUNRedux
         {
             double r = diameter / 2.0;
             double opacity = color.A / 255.0;
+
             if (Settings.CrosshairOutline)
             {
-                var ol = new Ellipse { Width = diameter + 2.0, Height = diameter + 2.0, Fill = Brushes.Black, Opacity = opacity };
-                Canvas.SetLeft(ol, cx - r - 1.0);
-                Canvas.SetTop(ol, cy - r - 1.0);
-                CrosshairCanvas.Children.Add(ol);
+                var outline = new Ellipse
+                {
+                    Width = diameter + 2.0,
+                    Height = diameter + 2.0,
+                    Fill = Brushes.Black,
+                    Opacity = opacity
+                };
+                Canvas.SetLeft(outline, cx - r - 1.0);
+                Canvas.SetTop(outline, cy - r - 1.0);
+                CrosshairCanvas.Children.Add(outline);
             }
-            var dot = new Ellipse { Width = diameter, Height = diameter, Fill = new SolidColorBrush(color) };
+
+            var dot = new Ellipse
+            {
+                Width = diameter,
+                Height = diameter,
+                Fill = new SolidColorBrush(color)
+            };
             Canvas.SetLeft(dot, cx - r);
             Canvas.SetTop(dot, cy - r);
             CrosshairCanvas.Children.Add(dot);
         }
 
-        private void DrawCross(double cx, double cy, double size, double thickness, double gap, Color color)
+        private void DrawCross(
+            double cx,
+            double cy,
+            double size,
+            double thickness,
+            double gap,
+            Color color)
         {
             DrawLine(CrosshairCanvas, cx, cy - gap - size, cx, cy - gap, thickness, color);
             DrawLine(CrosshairCanvas, cx, cy + gap, cx, cy + gap + size, thickness, color);
@@ -180,24 +250,44 @@ namespace ROBRUNRedux
             DrawLine(CrosshairCanvas, cx + gap, cy, cx + gap + size, cy, thickness, color);
         }
 
-        private void DrawCircle(double cx, double cy, double diameter, double thickness, Color color)
+        private void DrawCircle(
+            double cx,
+            double cy,
+            double diameter,
+            double thickness,
+            Color color)
         {
             double opacity = color.A / 255.0;
             double outerSize = diameter + thickness;
+
             if (Settings.CrosshairOutline)
             {
-                var ol = new Ellipse { Width = outerSize + 2.0, Height = outerSize + 2.0, Stroke = Brushes.Black, StrokeThickness = thickness + 2.0, Opacity = opacity };
-                Canvas.SetLeft(ol, cx - outerSize / 2.0 - 1.0);
-                Canvas.SetTop(ol, cy - outerSize / 2.0 - 1.0);
-                CrosshairCanvas.Children.Add(ol);
+                var outline = new Ellipse
+                {
+                    Width = outerSize + 2.0,
+                    Height = outerSize + 2.0,
+                    Stroke = Brushes.Black,
+                    StrokeThickness = thickness + 2.0,
+                    Opacity = opacity
+                };
+                Canvas.SetLeft(outline, cx - outerSize / 2.0 - 1.0);
+                Canvas.SetTop(outline, cy - outerSize / 2.0 - 1.0);
+                CrosshairCanvas.Children.Add(outline);
             }
-            var circle = new Ellipse { Width = outerSize, Height = outerSize, Stroke = new SolidColorBrush(color), StrokeThickness = thickness };
+
+            var circle = new Ellipse
+            {
+                Width = outerSize,
+                Height = outerSize,
+                Stroke = new SolidColorBrush(color),
+                StrokeThickness = thickness
+            };
             Canvas.SetLeft(circle, cx - outerSize / 2.0);
             Canvas.SetTop(circle, cy - outerSize / 2.0);
             CrosshairCanvas.Children.Add(circle);
         }
 
-        // ---------- Sky gradient ----------
+        // ---------- Sky ----------
         private void ApplySky()
         {
             if (!Settings.SkyEnabled)
@@ -244,13 +334,19 @@ namespace ROBRUNRedux
         {
             ForceTopmost();
 
-            if (!Settings.SkyEnabled || !Settings.SkyAuto) return;
+            if (!Settings.SkyEnabled || !Settings.SkyAuto)
+            {
+                return;
+            }
 
             try
             {
                 int w = GetSystemMetrics(SM_CXSCREEN);
                 int h = GetSystemMetrics(SM_CYSCREEN);
-                if (w <= 0 || h <= 0) return;
+                if (w <= 0 || h <= 0)
+                {
+                    return;
+                }
 
                 int cx = w / 2;
                 Color c1 = ScreenSampler.GetPixelAt(cx, (int)(h * 0.15));
@@ -262,8 +358,46 @@ namespace ROBRUNRedux
                 bool sky3 = IsSkyLike(c3);
 
                 double heightPercent;
-                if (sky3) heightPercent = 1.00;
-                else if (sky2) heightPercent = 0.60;
-                else if (sky1) heightPercent = 0.35;
-                else heightPercent = 0.00;
+                if (sky3)
+                {
+                    heightPercent = 1.00;
+                }
+                else if (sky2)
+                {
+                    heightPercent = 0.60;
+                }
+                else if (sky1)
+                {
+                    heightPercent = 0.35;
+                }
+                else
+                {
+                    heightPercent = 0.00;
+                }
 
+                double target = RootGrid.ActualHeight * heightPercent;
+                SetSkyHeight(target, true);
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        private static bool IsSkyLike(Color c)
+        {
+            int avg = (c.R + c.G + c.B) / 3;
+            if (avg <= 110)
+            {
+                return false;
+            }
+
+            if (c.B < c.R - 10)
+            {
+                return false;
+            }
+
+            return true;
+        }
+    }
+}
