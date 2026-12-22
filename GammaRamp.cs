@@ -6,10 +6,10 @@ namespace ROBRUNRedux
     public static class GammaRamp
     {
         [DllImport("gdi32.dll")]
-        private static extern bool GetDeviceGammaRamp(IntPtr hdc, [Out] ushort[] lpRamp);
+        private static extern bool SetDeviceGammaRamp(IntPtr hDC, ref RAMP lpRamp);
 
         [DllImport("gdi32.dll")]
-        private static extern bool SetDeviceGammaRamp(IntPtr hdc, ushort[] lpRamp);
+        private static extern bool GetDeviceGammaRamp(IntPtr hDC, ref RAMP lpRamp);
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetDC(IntPtr hWnd);
@@ -17,59 +17,86 @@ namespace ROBRUNRedux
         [DllImport("user32.dll")]
         private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
 
-        private static ushort[]? _originalRamp;
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+        private struct RAMP
+        {
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)]
+            public ushort[] Red;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)]
+            public ushort[] Green;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)]
+            public ushort[] Blue;
+        }
+
+        private static RAMP? _original;
         private static bool _applied;
 
-        public static void ApplySoftNight(double brightness, double blueShift)
+        public static void ApplySoftNight(double brightnessPercent, double blueShiftPercent)
         {
-            IntPtr hdc = GetDC(IntPtr.Zero);
-            if (hdc == IntPtr.Zero) return;
-
             try
             {
-                if (_originalRamp == null)
+                IntPtr hdc = GetDC(IntPtr.Zero);
+                if (hdc == IntPtr.Zero) return;
+
+                if (!_applied)
                 {
-                    _originalRamp = new ushort[3 * 256];
-                    GetDeviceGammaRamp(hdc, _originalRamp);
+                    var orig = new RAMP
+                    {
+                        Red = new ushort[256],
+                        Green = new ushort[256],
+                        Blue = new ushort[256]
+                    };
+                    if (GetDeviceGammaRamp(hdc, ref orig))
+                        _original = orig;
                 }
 
-                brightness = Math.Clamp(brightness, 0.70, 1.00);
-                blueShift = Math.Clamp(blueShift, 0.0, 0.12);
+                double brightness = Math.Clamp(brightnessPercent / 100.0, 0.5, 1.0);
+                double blueShift = Math.Clamp(blueShiftPercent / 100.0, 0.0, 0.4);
 
-                ushort[] ramp = new ushort[3 * 256];
+                var ramp = new RAMP
+                {
+                    Red = new ushort[256],
+                    Green = new ushort[256],
+                    Blue = new ushort[256]
+                };
+
                 for (int i = 0; i < 256; i++)
                 {
-                    double t = i / 255.0;
-                    double curve = Math.Pow(t, 1.0 / Math.Max(0.55, brightness));
+                    double v = i / 255.0;
+                    // мягкая кривая
+                    double curved = Math.Pow(v, 1.05) * brightness;
 
-                    double r = curve * (1.0 - blueShift * 0.35);
-                    double g = curve * (1.0 - blueShift * 0.10);
-                    double b = curve * (1.0 + blueShift);
+                    double r = curved * (1.0 - blueShift * 0.35);
+                    double g = curved * (1.0 - blueShift * 0.15);
+                    double b = Math.Min(1.0, curved * (1.0 + blueShift * 0.25));
 
-                    ramp[i] = (ushort)(Math.Clamp(r, 0.0, 1.0) * 65535);
-                    ramp[256 + i] = (ushort)(Math.Clamp(g, 0.0, 1.0) * 65535);
-                    ramp[512 + i] = (ushort)(Math.Clamp(b, 0.0, 1.0) * 65535);
+                    ramp.Red[i] = (ushort)(Math.Clamp(r, 0, 1) * 65535);
+                    ramp.Green[i] = (ushort)(Math.Clamp(g, 0, 1) * 65535);
+                    ramp.Blue[i] = (ushort)(Math.Clamp(b, 0, 1) * 65535);
                 }
 
-                SetDeviceGammaRamp(hdc, ramp);
+                SetDeviceGammaRamp(hdc, ref ramp);
                 _applied = true;
-            }
-            finally
-            {
                 ReleaseDC(IntPtr.Zero, hdc);
             }
+            catch { }
         }
 
         public static void Restore()
         {
-            if (!_applied || _originalRamp == null) return;
+            if (!_applied || _original == null) return;
 
-            IntPtr hdc = GetDC(IntPtr.Zero);
-            if (hdc != IntPtr.Zero)
+            try
             {
-                SetDeviceGammaRamp(hdc, _originalRamp);
+                IntPtr hdc = GetDC(IntPtr.Zero);
+                if (hdc == IntPtr.Zero) return;
+
+                var orig = _original.Value;
+                SetDeviceGammaRamp(hdc, ref orig);
                 ReleaseDC(IntPtr.Zero, hdc);
             }
+            catch { }
+
             _applied = false;
         }
     }
