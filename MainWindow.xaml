@@ -12,45 +12,45 @@
    <Ellipse x:Name="K" Width="16" Height="16" Fill="White" HorizontalAlignment="Left" Margin="3,0"/></Border>
   <ContentPresenter Margin="10,0" VerticalAlignment="Center"/></StackPanel>
  <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True">
-  <Setter TargetName="B" Property="Background" Value="#00D4FF"/><Setter TargetName="K" Property="HorizontalAlignment" Value="Right"/>
+  <Setter TargetName="B" Property="Background" Value="#2F6BFF"/><Setter TargetName="K" Property="HorizontalAlignment" Value="Right"/>
  </Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
 <Style TargetType="RadioButton"><Setter Property="Foreground" Value="#FFFFFF"/><Setter Property="Margin" Value="0,5"/></Style>
-<Style TargetType="Button"><Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="#2D313C"/><Setter Property="Padding" Value="10,9"/><Setter Property="Margin" Value="3"/><Setter Property="Cursor" Value="Hand"/>
+<Style TargetType="Button"><Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="#2A2D36"/><Setter Property="Padding" Value="10,9"/><Setter Property="Margin" Value="3"/><Setter Property="Cursor" Value="Hand"/>
 <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
- <Border x:Name="B" Background="{TemplateBinding Background}" BorderBrush="#3A4250" BorderThickness="1" CornerRadius="9" Padding="{TemplateBinding Padding}">
+ <Border x:Name="B" Background="{TemplateBinding Background}" BorderBrush="#31343E" BorderThickness="1" CornerRadius="9" Padding="{TemplateBinding Padding}">
   <ContentPresenter HorizontalAlignment="Center"/></Border>
- <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#0A7FA0"/></Trigger></ControlTemplate.Triggers>
+ <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#3A3E4A"/></Trigger></ControlTemplate.Triggers>
 </ControlTemplate></Setter.Value></Setter></Style>
-<Style TargetType="Thumb"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Ellipse Width="18" Height="18" Fill="#00D4FF"/></ControlTemplate></Setter.Value></Setter></Style>
-<Style TargetType="Slider"><Setter Property="Foreground" Value="#00D4FF"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+<Style TargetType="Thumb"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Ellipse Width="18" Height="18" Fill="#2F6BFF"/></ControlTemplate></Setter.Value></Setter></Style>
+<Style TargetType="Slider"><Setter Property="Foreground" Value="#2F6BFF"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
 <Style x:Key="Swatch" TargetType="Border"><Setter Property="Width" Value="28"/><Setter Property="Height" Value="28"/><Setter Property="CornerRadius" Value="14"/><Setter Property="Margin" Value="0,8,8,0"/><Setter Property="BorderBrush" Value="#777"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Cursor" Value="Hand"/></Style>
 <Style TargetType="TabItem"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
   <Border x:Name="B" MinWidth="80" Cursor="Hand" Padding="10,10" Margin="3,2" CornerRadius="8" Background="Transparent">
     <TextBlock x:Name="T" Text="{TemplateBinding Header}" Foreground="#FFFFFF" FontSize="14"/></Border>
   <ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True">
-    <Setter TargetName="B" Property="Background" Value="#00D4FF"/><Setter TargetName="T" Property="Foreground" Value="#000000"/>
+    <Setter TargetName="B" Property="Background" Value="#31343E"/>
   </Trigger></ControlTemplate.Triggers>
 </ControlTemplate></Setter.Value></Setter></Style>
 </Window.Resources>
-<Border CornerRadius="16" BorderThickness="1.5" BorderBrush="#00D4FF">
-<Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#17191F" Offset="0"/><GradientStop Color="#17191F" Offset="1"/></LinearGradientBrush></Border.Background>
+<Border CornerRadius="10" BorderThickness="1" BorderBrush="#2C2F38">
+<Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#1B1D23" Offset="0"/><GradientStop Color="#1B1D23" Offset="1"/></LinearGradientBrush></Border.Background>
 <DockPanel>
 <DockPanel DockPanel.Dock="Top" Background="Transparent" MouseLeftButtonDown="Header_MouseDown">
   <Button DockPanel.Dock="Right" Content="✕" Width="36" Click="Close_Click"/>
   <Button DockPanel.Dock="Right" Content="—" Width="36" Click="Minimize_Click"/>
-  <TextBlock Text="⌖ COSMO REDUX" FontSize="28" FontWeight="Bold" Foreground="#00D4FF" Margin="18,14"/>
+  <TextBlock Text="COSMO REDUX" FontSize="20" FontWeight="Bold" Foreground="#2F6BFF" Margin="18,14"/>
 </DockPanel>
 <TextBlock DockPanel.Dock="Bottom" Text="Insert / Home: меню   •   F8: небо вкл/выкл" Margin="12,6"/>
-<Image DockPanel.Dock="Right" Width="320" Stretch="Uniform" VerticalAlignment="Bottom" Source="girl.png"/>
-<TabControl TabStripPlacement="Top" Background="Transparent" BorderThickness="0">
-<TabItem Header="Главная"><ScrollViewer VerticalScrollBarVisibility="Auto"><Border Margin="12,4" Padding="18" CornerRadius="14" Background="#1F222B"><StackPanel>
+<Image x:Name="Girl" DockPanel.Dock="Right" Width="250" Stretch="Uniform" VerticalAlignment="Bottom"/>
+<TabControl TabStripPlacement="Left" Background="Transparent" BorderThickness="0">
+<TabItem Header="Главная"><ScrollViewer VerticalScrollBarVisibility="Auto"><Border Margin="12,4" Padding="18" CornerRadius="14" Background="#21242B"><StackPanel>
 <TextBlock Text="Пресеты неба и цвета"/><UniformGrid Columns="4"><Button Content="Выкл" Click="PresetOff_Click"/>
 <Button Content="Ночь" Click="PresetNight_Click"/>
 <Button Content="Закат" Click="PresetSunset_Click"/>
 <Button Content="Ясно" Click="PresetClear_Click"/>
 </UniformGrid><CheckBox x:Name="CrosshairToggle" Content="Прицел" Click="CrosshairToggle_Click"/>
 </StackPanel></Border></ScrollViewer></TabItem>
-<TabItem Header="Прицел"><ScrollViewer VerticalScrollBarVisibility="Auto"><Border Margin="12,4" Padding="18" CornerRadius="14" Background="#1F222B"><StackPanel>
+<TabItem Header="Прицел"><ScrollViewer VerticalScrollBarVisibility="Auto"><Border Margin="12,4" Padding="18" CornerRadius="14" Background="#21242B"><StackPanel>
 <RadioButton GroupName="CH" Tag="0" Content="Точка"  Checked="CHStyle_Checked"/>
 <RadioButton GroupName="CH" Tag="1" Content="Крестик" IsChecked="True" Checked="CHStyle_Checked"/>
 <RadioButton GroupName="CH" Tag="2" Content="Крестик + точка"  Checked="CHStyle_Checked"/>
@@ -62,15 +62,15 @@
 <CheckBox x:Name="OutlineToggle" Content="Обводка" Click="OutlineToggle_Click"/>
 <WrapPanel><Border Background="#00FF64" Tag="#00FF64" Style="{StaticResource Swatch}" MouseLeftButtonDown="CrosshairColor_Click"/>
 <Border Background="#FF0000" Tag="#FF0000" Style="{StaticResource Swatch}" MouseLeftButtonDown="CrosshairColor_Click"/>
-<Border Background="#00D4FF" Tag="#00D4FF" Style="{StaticResource Swatch}" MouseLeftButtonDown="CrosshairColor_Click"/>
+<Border Background="#2F6BFF" Tag="#2F6BFF" Style="{StaticResource Swatch}" MouseLeftButtonDown="CrosshairColor_Click"/>
 <Border Background="#FFFF00" Tag="#FFFF00" Style="{StaticResource Swatch}" MouseLeftButtonDown="CrosshairColor_Click"/>
 <Border Background="#FF00FF" Tag="#FF00FF" Style="{StaticResource Swatch}" MouseLeftButtonDown="CrosshairColor_Click"/>
 <Border Background="#FFFFFF" Tag="#FFFFFF" Style="{StaticResource Swatch}" MouseLeftButtonDown="CrosshairColor_Click"/>
 </WrapPanel></StackPanel></Border></ScrollViewer></TabItem>
-<TabItem Header="Небо"><ScrollViewer VerticalScrollBarVisibility="Auto"><Border Margin="12,4" Padding="18" CornerRadius="14" Background="#1F222B"><StackPanel>
+<TabItem Header="Небо"><ScrollViewer VerticalScrollBarVisibility="Auto"><Border Margin="12,4" Padding="18" CornerRadius="14" Background="#21242B"><StackPanel>
 <CheckBox x:Name="SkyToggle" Content="Включить небо" Click="SkyToggle_Click"/>
 <CheckBox x:Name="SkyAutoToggle" Content="Авто-высота" Click="SkyAutoToggle_Click"/>
-<DockPanel Margin="0,4"><TextBlock Width="110" Text="Прозрачность"/><TextBlock x:Name="SkyOpacityText" DockPanel.Dock="Right" Width="42" Text="70"/><Slider x:Name="SkyOpacitySlider" Minimum="0" Maximum="100" Value="70" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="SkyOpacitySlider_ValueChanged"/></DockPanel>
+<DockPanel Margin="0,4"><TextBlock Width="110" Text="Прозрачность"/><TextBlock x:Name="SkyOpacityText" DockPanel.Dock="Right" Width="42" Text="70"/><Slider x:Name="SkyOpacitySlider" Minimum="0" Maximum="100" Value="90" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="SkyOpacitySlider_ValueChanged"/></DockPanel>
 <DockPanel Margin="0,4"><TextBlock Width="110" Text="Высота"/><TextBlock x:Name="SkyHeightText" DockPanel.Dock="Right" Width="42" Text="75"/><Slider x:Name="SkyHeightSlider" Minimum="10" Maximum="95" Value="75" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="SkyHeightSlider_ValueChanged"/></DockPanel>
 <WrapPanel><Border Background="#A00010" Tag="#A00010" Style="{StaticResource Swatch}" MouseLeftButtonDown="SkyColor_Click"/>
 <Border Background="#4B0082" Tag="#4B0082" Style="{StaticResource Swatch}" MouseLeftButtonDown="SkyColor_Click"/>
@@ -79,7 +79,7 @@
 <Border Background="#1E3A5F" Tag="#1E3A5F" Style="{StaticResource Swatch}" MouseLeftButtonDown="SkyColor_Click"/>
 <Border Background="#FF6B35" Tag="#FF6B35" Style="{StaticResource Swatch}" MouseLeftButtonDown="SkyColor_Click"/>
 </WrapPanel></StackPanel></Border></ScrollViewer></TabItem>
-<TabItem Header="Экран"><ScrollViewer VerticalScrollBarVisibility="Auto"><Border Margin="12,4" Padding="18" CornerRadius="14" Background="#1F222B"><StackPanel>
+<TabItem Header="Экран"><ScrollViewer VerticalScrollBarVisibility="Auto"><Border Margin="12,4" Padding="18" CornerRadius="14" Background="#21242B"><StackPanel>
 <UniformGrid Columns="4"><Button Content="День" Click="ProfileDay_Click"/>
 <Button Content="Мотель" Click="ProfileMotel_Click"/>
 <Button Content="Закат" Click="ProfileSunset_Click"/>
@@ -90,12 +90,12 @@
 <DockPanel Margin="0,4"><TextBlock Width="110" Text="Зелёный"/><TextBlock x:Name="GreenText" DockPanel.Dock="Right" Width="42" Text="100"/><Slider x:Name="GreenSlider" Minimum="50" Maximum="150" Value="100" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="GammaSlider_ValueChanged"/></DockPanel>
 <DockPanel Margin="0,4"><TextBlock Width="110" Text="Синий"/><TextBlock x:Name="BlueText" DockPanel.Dock="Right" Width="42" Text="100"/><Slider x:Name="BlueSlider" Minimum="50" Maximum="150" Value="100" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="GammaSlider_ValueChanged"/></DockPanel>
 </StackPanel></Border></ScrollViewer></TabItem>
-<TabItem Header="Звуки"><ScrollViewer VerticalScrollBarVisibility="Auto"><Border Margin="12,4" Padding="18" CornerRadius="14" Background="#1F222B"><StackPanel>
+<TabItem Header="Звуки"><ScrollViewer VerticalScrollBarVisibility="Auto"><Border Margin="12,4" Padding="18" CornerRadius="14" Background="#21242B"><StackPanel>
 <RadioButton x:Name="SoundDefaultRadio" GroupName="Snd" Content="Обычные" IsChecked="True" Checked="SoundRadio_Checked"/>
 <RadioButton x:Name="SoundReduxRadio" GroupName="Snd" Content="С глушителем (1 пистолет, 2 дробовик, 3 автомат)" Checked="SoundRadio_Checked"/>
 <Button Content="Прослушать" Click="PlaySoundPreview_Click"/>
 </StackPanel></Border></ScrollViewer></TabItem>
-<TabItem Header="FPS и утилиты"><ScrollViewer VerticalScrollBarVisibility="Auto"><Border Margin="12,4" Padding="18" CornerRadius="14" Background="#1F222B"><StackPanel>
+<TabItem Header="FPS и утилиты"><ScrollViewer VerticalScrollBarVisibility="Auto"><Border Margin="12,4" Padding="18" CornerRadius="14" Background="#21242B"><StackPanel>
 <CheckBox x:Name="FpsBoostToggle" Content="FPS буст" Click="FpsBoostToggle_Click"/>
 <Button Content="Найти ROB RUN" Click="FindGame_Click"/>
 <TextBlock x:Name="UtilStatus" Text="Готово"/></StackPanel></Border></ScrollViewer></TabItem>
