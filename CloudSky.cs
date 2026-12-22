@@ -8,6 +8,8 @@ namespace ROBRUNRedux
     {
         public static byte[] Render(int w, int h)
         {
+            if (Settings.SkyPreset == 3) return Storm(w, h);
+
             (Color top, Color low, Color cloud, Color rim) = Settings.SkyPreset switch
             {
                 0 => (C(60, 130, 225), C(185, 225, 255), C(240, 248, 255), C(255, 255, 255)),
@@ -77,6 +79,55 @@ namespace ROBRUNRedux
                     }
             }
             return art;
+        }
+
+        // Грозовое небо: мягкие тёмные тучи из шума, без квадратных краёв
+        static byte[] Storm(int w, int h)
+        {
+            var art = new byte[w * h * 4];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    double u = x / (double)w, v = y / (double)h;
+                    double dark = Smooth(0.42, 0.72, Fbm(u * 5, v * 9, 5, 1));
+                    double light = Smooth(0.52, 0.80, Fbm(u * 7, v * 14, 7, 2));
+                    Color c = Mix(C(84, 88, 96), C(168, 168, 172), Math.Min(1, v / 0.6));
+                    c = Mix(c, C(196, 198, 204), light * 0.7);
+                    c = Mix(c, C(26, 28, 34), dark * 0.92);
+                    Put(art, (y * w + x) * 4, c);
+                }
+            return art;
+        }
+
+        static double Fbm(double x, double y, int period, int seed)
+        {
+            double sum = 0, amp = 0.5;
+            for (int o = 0; o < 5; o++, amp *= 0.5, x *= 2, y *= 2, period *= 2)
+            {
+                int xi = (int)x, yi = (int)y;
+                double fx = x - xi, fy = y - yi;
+                fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+                double a = Hash(xi % period, yi, seed + o), b = Hash((xi + 1) % period, yi, seed + o);
+                double c = Hash(xi % period, yi + 1, seed + o), d = Hash((xi + 1) % period, yi + 1, seed + o);
+                sum += amp * ((a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy);
+            }
+            return sum;
+        }
+
+        static double Hash(int x, int y, int seed)
+        {
+            unchecked
+            {
+                uint n = (uint)(x * 374761393 + y * 668265263 + seed * 1442695041);
+                n = (n ^ (n >> 13)) * 1274126177u;
+                return ((n ^ (n >> 16)) & 0xFFFF) / 65535.0;
+            }
+        }
+
+        static double Smooth(double from, double to, double x)
+        {
+            double t = Math.Clamp((x - from) / (to - from), 0, 1);
+            return t * t * (3 - 2 * t);
         }
 
         static Color C(byte r, byte g, byte b) => Color.FromRgb(r, g, b);
