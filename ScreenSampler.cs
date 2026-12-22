@@ -1,37 +1,22 @@
 using System;
-using System.Runtime.InteropServices;
+using System.Drawing;
 using System.Windows.Media;
 
 namespace ROBRUNRedux
 {
     public static class ScreenSampler
     {
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetDC(IntPtr hWnd);
-
-        [DllImport("user32.dll")]
-        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
-
-        [DllImport("gdi32.dll")]
-        private static extern uint GetPixel(IntPtr hdc, int x, int y);
-
         public static Color GetPixelAt(int x, int y)
         {
             try
             {
-                IntPtr hdc = GetDC(IntPtr.Zero);
-                uint pixel = GetPixel(hdc, x, y);
-                ReleaseDC(IntPtr.Zero, hdc);
-
-                byte r = (byte)(pixel & 0xFF);
-                byte g = (byte)((pixel >> 8) & 0xFF);
-                byte b = (byte)((pixel >> 16) & 0xFF);
-                return Color.FromRgb(r, g, b);
+                using var bmp = new Bitmap(1, 1);
+                using var g = Graphics.FromImage(bmp);
+                g.CopyFromScreen(x, y, 0, 0, new System.Drawing.Size(1, 1));
+                var c = bmp.GetPixel(0, 0);
+                return Color.FromRgb(c.R, c.G, c.B);
             }
-            catch
-            {
-                return Colors.Black;
-            }
+            catch { return Colors.Black; }
         }
     }
 }
