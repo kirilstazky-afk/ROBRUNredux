@@ -16,7 +16,7 @@ namespace ROBRUNRedux
         [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
         [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint a);
 
-        const int W = 240, H = 135;
+        const int W = 384, H = 216;
         readonly byte[] _frame = new byte[W * H * 4], _sky = new byte[W * H * 4];
         readonly bool[] _mask = new bool[W * H];
         readonly int[] _stack = new int[W * H];
@@ -65,6 +65,7 @@ namespace ROBRUNRedux
             }
             SkyImage.Visibility = Visibility.Visible;
             BuildMask();
+            CloseGaps();
             Paint();
             _bmp.WritePixels(new Int32Rect(0, 0, W, H), _sky, W * 4, 0);
         }
@@ -97,39 +98,49 @@ namespace ROBRUNRedux
             if (_mask[to]) return;
             int a = from * 4, b = to * 4;
             int diff = Math.Abs(_frame[a] - _frame[b]) + Math.Abs(_frame[a + 1] - _frame[b + 1]) + Math.Abs(_frame[a + 2] - _frame[b + 2]);
-            if (diff > 16) return;
+            if (diff > 22) return;
             _mask[to] = true;
             _stack[n++] = to;
         }
 
-        void Paint()
+        // Убираем тонкие полоски: дырка до 3 пикселей между двумя кусками неба тоже небо
+        void CloseGaps()
         {
-            Color c = Settings.SkyPreset switch
+            for (int x = 0; x < W; x++)
             {
-                0 => Color.FromRgb(60, 140, 230),
-                1 => Color.FromRgb(45, 20, 90),
-                2 => Color.FromRgb(230, 80, 90),
-                _ => Settings.SkyColor
-            };
-            double opacity = Math.Clamp(Settings.SkyOpacity, 0, 0.95);
-            for (int y = 0; y < H; y++)
-            {
-                double light = Math.Min(0.45, y / (double)H * 0.6); // к горизонту светлее
-                byte a = (byte)(255 * opacity);
-                byte r = (byte)((c.R + (255 - c.R) * light) * opacity);
-                byte g = (byte)((c.G + (255 - c.G) * light) * opacity);
-                byte b = (byte)((c.B + (255 - c.B) * light) * opacity);
-                for (int x = 0; x < W; x++)
+                int last = -1;
+                for (int y = 0; y < H; y++)
                 {
-                    int i = y * W + x, p = i * 4;
-                    // самый верх с затемнением игры закрываем вместе с небом под ним
-                    bool on = _mask[i] || (y < H * 0.04 && _mask[(int)(H * 0.05) * W + x]);
-                    _sky[p] = on ? b : (byte)0;
-                    _sky[p + 1] = on ? g : (byte)0;
-                    _sky[p + 2] = on ? r : (byte)0;
-                    _sky[p + 3] = on ? a : (byte)0;
+                    if (!_mask[y * W + x]) continue;
+                    if (last >= 0 && y - last > 1 && y - last <= 4)
+                        for (int k = last + 1; k < y; k++) _mask[k * W + x] = true;
+                    last = y;
                 }
             }
+        }
+
+        byte[] _art;      // готовая картина неба
+        string _artKey;
+
+        void Paint()
+        {
+            string key = Settings.SkyPreset + Settings.SkyColor.ToString();
+            if (key != _artKey) { _artKey = key; _art = CloudSky.Render(W, H); }
+
+            double opacity = Math.Clamp(Settings.SkyOpacity, 0, 0.97);
+            int drift = (int)(Environment.TickCount64 / 400 % W); // облака медленно плывут
+            int top = (int)(H * 0.04);
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    int i = y * W + x, p = i * 4, q = (y * W + (x + drift) % W) * 4;
+                    bool on = _mask[i] || (y < top && _mask[(top + 2) * W + x]);
+                    double a = on ? opacity : 0;
+                    _sky[p] = (byte)(_art[q] * a);
+                    _sky[p + 1] = (byte)(_art[q + 1] * a);
+                    _sky[p + 2] = (byte)(_art[q + 2] * a);
+                    _sky[p + 3] = (byte)(255 * a);
+                }
         }
 
         void Redraw()
