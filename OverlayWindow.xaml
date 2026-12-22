@@ -10,9 +10,12 @@
         IsHitTestVisible="False"
         Focusable="False">
     <Grid>
+        <Rectangle x:Name="NightTint" Visibility="Collapsed" Fill="#00000000"/>
         <Image x:Name="OverlayImage"
                Stretch="Fill"
                RenderOptions.BitmapScalingMode="Linear"
                SnapsToDevicePixels="False"/>
+        <Canvas x:Name="TracerCanvas" IsHitTestVisible="False"/>
+        <Canvas x:Name="CrosshairCanvas" IsHitTestVisible="False"/>
     </Grid>
 </Window>
