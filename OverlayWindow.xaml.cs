@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -13,12 +12,17 @@ namespace ROBRUNRedux
 {
     public partial class OverlayWindow : Window
     {
-        // ---- Win32 ----
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TRANSPARENT = 0x20;
         private const int WS_EX_LAYERED = 0x80000;
         private const int WS_EX_TOOLWINDOW = 0x80;
         private const int WS_EX_NOACTIVATE = 0x08000000;
+
+        private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        private const uint SWP_NOSIZE = 0x0001;
+        private const uint SWP_NOMOVE = 0x0002;
+        private const uint SWP_NOACTIVATE = 0x0010;
+        private const uint SWP_SHOWWINDOW = 0x0040;
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
@@ -26,20 +30,17 @@ namespace ROBRUNRedux
         [DllImport("user32.dll", SetLastError = true)]
         private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
         [DllImport("user32.dll")]
         private static extern int GetSystemMetrics(int nIndex);
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetForegroundWindow();
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
 
         private const int SM_CXSCREEN = 0;
         private const int SM_CYSCREEN = 1;
 
         private readonly DispatcherTimer _skyTimer;
-        private bool _isGameActive = false;
+        private IntPtr _hwnd = IntPtr.Zero;
 
         public OverlayWindow()
         {
@@ -49,7 +50,7 @@ namespace ROBRUNRedux
 
             Loaded += (_, __) =>
             {
-                _isGameActive = IsRobRunOrMenuFocused();
+                ForceTopmost();
                 RedrawCrosshair();
                 ApplySky();
             };
@@ -72,37 +73,26 @@ namespace ROBRUNRedux
         {
             base.OnSourceInitialized(e);
 
-            IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
+            _hwnd = new WindowInteropHelper(this).Handle;
+            int ex = GetWindowLong(_hwnd, GWL_EXSTYLE);
             ex |= WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-            SetWindowLong(hwnd, GWL_EXSTYLE, ex);
+            SetWindowLong(_hwnd, GWL_EXSTYLE, ex);
+            ForceTopmost();
         }
 
-        private bool IsRobRunOrMenuFocused()
+        private void ForceTopmost()
         {
-            try
+            if (_hwnd != IntPtr.Zero)
             {
-                IntPtr fg = GetForegroundWindow();
-                if (fg == IntPtr.Zero) return false;
-
-                var sb = new StringBuilder(256);
-                GetWindowText(fg, sb, sb.Capacity);
-                string title = sb.ToString();
-
-                return title.Contains("ROB RUN", StringComparison.OrdinalIgnoreCase)
-                    || title.Contains("ROBRUN", StringComparison.OrdinalIgnoreCase);
-            }
-            catch
-            {
-                return false;
+                SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             }
         }
 
-        // ---------- Settings hook ----------
         private void OnSettingsChanged()
         {
             Dispatcher.BeginInvoke(new Action(() =>
             {
+                ForceTopmost();
                 RedrawCrosshair();
                 ApplySky();
             }));
@@ -112,7 +102,7 @@ namespace ROBRUNRedux
         private void RedrawCrosshair()
         {
             CrosshairCanvas.Children.Clear();
-            if (!Settings.CrosshairEnabled || !_isGameActive) return;
+            if (!Settings.CrosshairEnabled) return;
 
             double w = CrosshairCanvas.ActualWidth;
             double h = CrosshairCanvas.ActualHeight;
@@ -130,23 +120,14 @@ namespace ROBRUNRedux
 
             int style = Settings.CrosshairStyle;
 
-            if (style == 0)
-            {
-                DrawDot(cx, cy, size, color);
-            }
-            else if (style == 1)
-            {
-                DrawCross(cx, cy, size, thickness, gap, color);
-            }
+            if (style == 0) DrawDot(cx, cy, size, color);
+            else if (style == 1) DrawCross(cx, cy, size, thickness, gap, color);
             else if (style == 2)
             {
                 DrawCross(cx, cy, size, thickness, gap, color);
                 DrawDot(cx, cy, Math.Max(2.0, thickness * 2.0), color);
             }
-            else if (style == 3)
-            {
-                DrawCircle(cx, cy, size, thickness, color);
-            }
+            else if (style == 3) DrawCircle(cx, cy, size, thickness, color);
         }
 
         private void DrawLine(Canvas canvas, double x1, double y1, double x2, double y2, double thickness, Color color)
@@ -180,23 +161,12 @@ namespace ROBRUNRedux
             double opacity = color.A / 255.0;
             if (Settings.CrosshairOutline)
             {
-                var ol = new Ellipse
-                {
-                    Width = diameter + 2.0,
-                    Height = diameter + 2.0,
-                    Fill = Brushes.Black,
-                    Opacity = opacity
-                };
+                var ol = new Ellipse { Width = diameter + 2.0, Height = diameter + 2.0, Fill = Brushes.Black, Opacity = opacity };
                 Canvas.SetLeft(ol, cx - r - 1.0);
                 Canvas.SetTop(ol, cy - r - 1.0);
                 CrosshairCanvas.Children.Add(ol);
             }
-            var dot = new Ellipse
-            {
-                Width = diameter,
-                Height = diameter,
-                Fill = new SolidColorBrush(color)
-            };
+            var dot = new Ellipse { Width = diameter, Height = diameter, Fill = new SolidColorBrush(color) };
             Canvas.SetLeft(dot, cx - r);
             Canvas.SetTop(dot, cy - r);
             CrosshairCanvas.Children.Add(dot);
@@ -216,25 +186,12 @@ namespace ROBRUNRedux
             double outerSize = diameter + thickness;
             if (Settings.CrosshairOutline)
             {
-                var ol = new Ellipse
-                {
-                    Width = outerSize + 2.0,
-                    Height = outerSize + 2.0,
-                    Stroke = Brushes.Black,
-                    StrokeThickness = thickness + 2.0,
-                    Opacity = opacity
-                };
+                var ol = new Ellipse { Width = outerSize + 2.0, Height = outerSize + 2.0, Stroke = Brushes.Black, StrokeThickness = thickness + 2.0, Opacity = opacity };
                 Canvas.SetLeft(ol, cx - outerSize / 2.0 - 1.0);
                 Canvas.SetTop(ol, cy - outerSize / 2.0 - 1.0);
                 CrosshairCanvas.Children.Add(ol);
             }
-            var circle = new Ellipse
-            {
-                Width = outerSize,
-                Height = outerSize,
-                Stroke = new SolidColorBrush(color),
-                StrokeThickness = thickness
-            };
+            var circle = new Ellipse { Width = outerSize, Height = outerSize, Stroke = new SolidColorBrush(color), StrokeThickness = thickness };
             Canvas.SetLeft(circle, cx - outerSize / 2.0);
             Canvas.SetTop(circle, cy - outerSize / 2.0);
             CrosshairCanvas.Children.Add(circle);
@@ -243,7 +200,7 @@ namespace ROBRUNRedux
         // ---------- Sky gradient ----------
         private void ApplySky()
         {
-            if (!Settings.SkyEnabled || !_isGameActive)
+            if (!Settings.SkyEnabled)
             {
                 SkyStopTop.Color = Colors.Transparent;
                 SkyStopBottom.Color = Colors.Transparent;
@@ -285,15 +242,9 @@ namespace ROBRUNRedux
 
         private void SkyTimer_Tick(object sender, EventArgs e)
         {
-            bool activeNow = IsRobRunOrMenuFocused();
-            if (activeNow != _isGameActive)
-            {
-                _isGameActive = activeNow;
-                RedrawCrosshair();
-                ApplySky();
-            }
+            ForceTopmost();
 
-            if (!_isGameActive || !Settings.SkyEnabled || !Settings.SkyAuto) return;
+            if (!Settings.SkyEnabled || !Settings.SkyAuto) return;
 
             try
             {
@@ -316,18 +267,3 @@ namespace ROBRUNRedux
                 else if (sky1) heightPercent = 0.35;
                 else heightPercent = 0.00;
 
-                double target = RootGrid.ActualHeight * heightPercent;
-                SetSkyHeight(target, true);
-            }
-            catch { /* ignore */ }
-        }
-
-        private static bool IsSkyLike(Color c)
-        {
-            int avg = (c.R + c.G + c.B) / 3;
-            if (avg <= 110) return false;
-            if (c.B < c.R - 10) return false;
-            return true;
-        }
-    }
-}
