@@ -11,7 +11,7 @@ namespace ROBRUNRedux
             (Color top, Color low, Color cloud, Color rim) = Settings.SkyPreset switch
             {
                 0 => (C(60, 130, 225), C(185, 225, 255), C(240, 248, 255), C(255, 255, 255)),
-                1 => (C(18, 14, 55), C(95, 50, 135), C(55, 35, 105), C(175, 120, 235)),
+                1 => (C(5, 6, 22), C(28, 18, 52), C(55, 35, 105), C(175, 120, 235)),
                 2 => (C(150, 60, 130), C(255, 165, 120), C(170, 55, 110), C(255, 205, 150)),
                 -1 when Settings.SkyColor != C(75, 0, 130) =>
                     (Mix(Settings.SkyColor, Colors.Black, 0.3), Mix(Settings.SkyColor, Colors.White, 0.45),
@@ -24,6 +24,20 @@ namespace ROBRUNRedux
             {
                 Color c = Mix(top, low, Math.Min(1, y / (h * 0.62)));
                 for (int x = 0; x < w; x++) Put(art, (y * w + x) * 4, c);
+            }
+
+            if (Settings.SkyPreset == 1) // ночь: звёзды
+            {
+                var stars = new Random(9);
+                for (int k = 0; k < 650; k++)
+                {
+                    int x = stars.Next(1, w - 1), y = stars.Next(1, (int)(h * 0.75));
+                    byte v = (byte)stars.Next(110, 256);
+                    Put(art, (y * w + x) * 4, C((byte)(v * 0.85), (byte)(v * 0.9), 255));
+                    if (k % 45 == 0)
+                        foreach (int d in new[] { -1, 1, -w, w }) Put(art, (y * w + x + d) * 4, C(120, 150, 230));
+                }
+                return art;
             }
 
             // x, y (доли экрана), размер
