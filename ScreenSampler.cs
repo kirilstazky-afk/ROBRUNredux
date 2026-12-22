@@ -8,6 +8,7 @@ namespace ROBRUNRedux
         [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr w);
         [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr w, IntPtr dc);
         [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+        [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr dc, int mode);
         [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
         [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
         [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref Header h, uint usage, out IntPtr bits, IntPtr s, uint o);
@@ -38,6 +39,7 @@ namespace ROBRUNRedux
                     _dc = CreateCompatibleDC(screen);
                     SelectObject(_dc, bmp);
                 }
+                SetStretchBltMode(_dc, 3); // без этого Windows искажает цвета и на небе появляются полосы
                 if (!StretchBlt(_dc, 0, 0, w, h, screen, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1), 0x00CC0020))
                     return false;
                 Marshal.Copy(_bits, bgra, 0, w * h * 4);
