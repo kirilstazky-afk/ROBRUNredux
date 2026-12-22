@@ -1,191 +1,206 @@
 using System;
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Windows.Media;
 
 namespace ROBRUNRedux
 {
     public class ScreenSampler : IDisposable
     {
-        private Bitmap? _smallBmp;
-        private Graphics? _gfx;
-        private byte[] _rgb = Array.Empty<byte>();
-        private byte[] _prevMask = Array.Empty<byte>();
-        private byte[] _tmpMask = Array.Empty<byte>();
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDC(IntPtr hWnd);
 
-        public (byte R, byte G, byte B) AverageSkyColor { get; private set; } = (20, 35, 70);
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
 
-        public void Capture(int w, int h, double maxRatio)
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int nWidth, int nHeight);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool BitBlt(IntPtr hdcDest, int xDest, int yDest, int w, int h,
+            IntPtr hdcSrc, int xSrc, int ySrc, int rop);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr hObject);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        private static extern int GetDIBits(IntPtr hdc, IntPtr hbmp, uint uStartScan, uint cScanLines,
+            byte[] lpvBits, ref BITMAPINFO lpbmi, uint uUsage);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BITMAPINFOHEADER
         {
-            if (_smallBmp == null || _smallBmp.Width != w || _smallBmp.Height != h)
+            public uint biSize;
+            public int biWidth;
+            public int biHeight;
+            public ushort biPlanes;
+            public ushort biBitCount;
+            public uint biCompression;
+            public uint biSizeImage;
+            public int biXPelsPerMeter;
+            public int biYPelsPerMeter;
+            public uint biClrUsed;
+            public uint biClrImportant;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BITMAPINFO
+        {
+            public BITMAPINFOHEADER bmiHeader;
+        }
+
+        private const int SRCCOPY = 0x00CC0020;
+        private const uint DIB_RGB_COLORS = 0;
+
+        private byte[] _pixels;
+        private int _w, _h;
+
+        public double SkyCoverage { get; private set; }
+        public Color AverageSkyColor { get; private set; } = Color.FromRgb(30, 50, 90);
+        public bool IsInterior { get; private set; }
+
+        public void Capture(int width, int height)
+        {
+            _w = Math.Max(8, width);
+            _h = Math.Max(8, height);
+
+            // Берём только верхнюю часть экрана (небо)
+            int sampleH = Math.Max(8, _h / 3);
+            int sampleW = _w;
+
+            IntPtr hdcScreen = GetDC(IntPtr.Zero);
+            IntPtr hdcMem = CreateCompatibleDC(hdcScreen);
+            IntPtr hBitmap = CreateCompatibleBitmap(hdcScreen, sampleW, sampleH);
+            IntPtr old = SelectObject(hdcMem, hBitmap);
+
+            // Масштабируем с полного экрана
+            int screenW = (int)System.Windows.SystemParameters.PrimaryScreenWidth;
+            int screenH = (int)System.Windows.SystemParameters.PrimaryScreenHeight;
+            int srcH = screenH / 3;
+
+            BitBlt(hdcMem, 0, 0, sampleW, sampleH, hdcScreen, 0, 0, SRCCOPY);
+
+            _pixels = new byte[sampleW * sampleH * 4];
+
+            var bmi = new BITMAPINFO();
+            bmi.bmiHeader.biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>();
+            bmi.bmiHeader.biWidth = sampleW;
+            bmi.bmiHeader.biHeight = -sampleH; // top-down
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            bmi.bmiHeader.biCompression = 0;
+
+            GetDIBits(hdcMem, hBitmap, 0, (uint)sampleH, _pixels, ref bmi, DIB_RGB_COLORS);
+
+            SelectObject(hdcMem, old);
+            DeleteObject(hBitmap);
+            DeleteDC(hdcMem);
+            ReleaseDC(IntPtr.Zero, hdcScreen);
+
+            AnalyzeSky(sampleW, sampleH);
+        }
+
+        private void AnalyzeSky(int w, int h)
+        {
+            if (_pixels == null || _pixels.Length == 0)
             {
-                Dispose();
-                _smallBmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-                _gfx = Graphics.FromImage(_smallBmp);
-                _rgb = new byte[w * h * 3];
-                _prevMask = new byte[w * h];
-                _tmpMask = new byte[w * h];
+                SkyCoverage = 0;
+                IsInterior = true;
+                return;
             }
 
-            int screenW = (int)SystemParameters.PrimaryScreenWidth;
-            int screenH = (int)SystemParameters.PrimaryScreenHeight;
-            _gfx!.CopyFromScreen(0, 0, 0, 0, new Size(screenW, screenH), CopyPixelOperation.SourceCopy);
-        }
+            long sumR = 0, sumG = 0, sumB = 0;
+            int skyPixels = 0;
+            int total = w * h;
 
-        // Заглушка под SystemParameters, чтобы не тянуть WPF в этот класс
-        private static class SystemParameters
-        {
-            public static double PrimaryScreenWidth => System.Windows.SystemParameters.PrimaryScreenWidth;
-            public static double PrimaryScreenHeight => System.Windows.SystemParameters.PrimaryScreenHeight;
-        }
-
-        public void BuildSkyMask(byte[] outMask)
-        {
-            if (_smallBmp == null) return;
-            int w = _smallBmp.Width;
-            int h = _smallBmp.Height;
-
-            var data = _smallBmp.LockBits(new Rectangle(0, 0, w, h),
-                ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            int stride = data.Stride;
-            byte[] raw = new byte[stride * h];
-            Marshal.Copy(data.Scan0, raw, 0, raw.Length);
-            _smallBmp.UnlockBits(data);
-
-            int maxY = (int)(h * 0.55); // небо только в верхней части
-            int cx = w / 2, cy = h / 2;
-            int crossW = Math.Max(20, w / 18);
-            int crossH = Math.Max(20, h / 18);
-
-            // 1. Кандидаты в небо
-            for (int y = 0; y < h; y++)
+            for (int i = 0; i < total; i++)
             {
-                for (int x = 0; x < w; x++)
+                int idx = i * 4;
+                byte b = _pixels[idx];
+                byte g = _pixels[idx + 1];
+                byte r = _pixels[idx + 2];
+
+                // Простая эвристика "небо": относительно яркий и синеватый / серый
+                int brightness = (r + g + b) / 3;
+                bool looksLikeSky = brightness > 40 && b >= r - 15 && b >= g - 20;
+
+                if (looksLikeSky)
                 {
-                    int idx = y * w + x;
-                    int p = y * stride + x * 4;
-                    byte b = raw[p];
-                    byte g = raw[p + 1];
-                    byte r = raw[p + 2];
-
-                    _rgb[idx * 3] = r;
-                    _rgb[idx * 3 + 1] = g;
-                    _rgb[idx * 3 + 2] = b;
-
-                    bool inCrosshair = Math.Abs(x - cx) < crossW && Math.Abs(y - cy) < crossH;
-                    bool ok = y < maxY && !inCrosshair && IsSkyCandidate(r, g, b);
-                    _tmpMask[idx] = ok ? (byte)255 : (byte)0;
+                    skyPixels++;
+                    sumR += r;
+                    sumG += g;
+                    sumB += b;
                 }
             }
 
-            // 2. Связность сверху вниз (два прохода)
-            // Дом/потолок сверху не пройдут -> маска = 0
-            for (int pass = 0; pass < 2; pass++)
-            {
-                for (int y = 0; y < maxY; y++)
-                {
-                    for (int x = 0; x < w; x++)
-                    {
-                        int idx = y * w + x;
-                        if (_tmpMask[idx] == 0) continue;
+            SkyCoverage = total > 0 ? (double)skyPixels / total : 0;
+            IsInterior = SkyCoverage < 0.08;
 
-                        bool connected;
-                        if (y == 0)
+            if (skyPixels > 10)
+            {
+                AverageSkyColor = Color.FromRgb(
+                    (byte)(sumR / skyPixels),
+                    (byte)(sumG / skyPixels),
+                    (byte)(sumB / skyPixels));
+            }
+        }
+
+        public void BuildSkyMask(byte[] maskBuffer)
+        {
+            if (maskBuffer == null || _pixels == null) return;
+
+            int maskLen = maskBuffer.Length;
+            int srcLen = _pixels.Length / 4;
+            int sampleH = Math.Max(1, _h / 3);
+
+            // Заполняем маску: верх — небо, низ — 0
+            for (int y = 0; y < _h; y++)
+            {
+                for (int x = 0; x < _w; x++)
+                {
+                    int mi = y * _w + x;
+                    if (mi >= maskLen) continue;
+
+                    if (y < sampleH)
+                    {
+                        // Берём из сэмпла
+                        int sy = Math.Min(y, sampleH - 1);
+                        int sx = Math.Min(x, _w - 1);
+                        int si = (sy * _w + sx) * 4;
+                        if (si + 2 >= _pixels.Length)
                         {
-                            connected = true; // верхняя кромка
-                        }
-                        else
-                        {
-                            byte up = _tmpMask[(y - 1) * w + x];
-                            byte left = x > 0 ? _tmpMask[y * w + (x - 1)] : (byte)0;
-                            byte right = x < w - 1 ? _tmpMask[y * w + (x + 1)] : (byte)0;
-                            connected = up == 255 || left == 255 || right == 255;
+                            maskBuffer[mi] = 0;
+                            continue;
                         }
 
-                        if (!connected)
-                            _tmpMask[idx] = 0;
+                        byte b = _pixels[si];
+                        byte g = _pixels[si + 1];
+                        byte r = _pixels[si + 2];
+                        int brightness = (r + g + b) / 3;
+                        bool sky = brightness > 40 && b >= r - 15;
+                        maskBuffer[mi] = sky ? (byte)255 : (byte)0;
                     }
-                }
-            }
-
-            // 3. Эрозия 1px (защита контура персонажа/столбов)
-            for (int y = 1; y < maxY - 1; y++)
-            {
-                for (int x = 1; x < w - 1; x++)
-                {
-                    int idx = y * w + x;
-                    if (_tmpMask[idx] == 0)
+                    else
                     {
-                        outMask[idx] = 0;
-                        continue;
+                        // Ниже — плавно гасим
+                        float t = 1f - (float)(y - sampleH) / Math.Max(1, _h - sampleH);
+                        maskBuffer[mi] = (byte)(Math.Clamp(t, 0, 1) * 40);
                     }
-
-                    byte min = 255;
-                    for (int dy = -1; dy <= 1; dy++)
-                    for (int dx = -1; dx <= 1; dx++)
-                    {
-                        byte m = _tmpMask[(y + dy) * w + (x + dx)];
-                        if (m < min) min = m;
-                    }
-                    outMask[idx] = min;
                 }
             }
-
-            // 4. Box blur 3x3 + временное сглаживание
-            for (int y = 1; y < h - 1; y++)
-            {
-                for (int x = 1; x < w - 1; x++)
-                {
-                    int idx = y * w + x;
-                    if (idx >= outMask.Length) continue;
-
-                    int sum = 0;
-                    for (int dy = -1; dy <= 1; dy++)
-                    for (int dx = -1; dx <= 1; dx++)
-                        sum += outMask[(y + dy) * w + (x + dx)];
-
-                    byte blurred = (byte)(sum / 9);
-                    byte smooth = (byte)((blurred * 0.7) + (_prevMask[idx] * 0.3));
-                    _prevMask[idx] = smooth;
-                    outMask[idx] = smooth;
-                }
-            }
-
-            // 5. Средний цвет неба для подстройки палитры
-            long sr = 0, sg = 0, sb = 0, count = 0;
-            for (int i = 0; i < w * h; i++)
-            {
-                if (outMask[i] > 128)
-                {
-                    sr += _rgb[i * 3];
-                    sg += _rgb[i * 3 + 1];
-                    sb += _rgb[i * 3 + 2];
-                    count++;
-                }
-            }
-            if (count > 0)
-                AverageSkyColor = ((byte)(sr / count), (byte)(sg / count), (byte)(sb / count));
-        }
-
-        private static bool IsSkyCandidate(byte r, byte g, byte b)
-        {
-            int max = Math.Max(r, Math.Max(g, b));
-            int min = Math.Min(r, Math.Min(g, b));
-            int delta = max - min;
-
-            if (max < 40 || max > 240) return false;
-            if (delta < 24) return false;       // серый/белый шум
-            if (b <= r + 14) return false;      // не сине-голубой/фиолетовый
-            if (b < g - 8) return false;        // не зелёный
-            return true;
         }
 
         public void Dispose()
         {
-            _gfx?.Dispose();
-            _smallBmp?.Dispose();
-            _gfx = null;
-            _smallBmp = null;
+            _pixels = null;
         }
     }
 }
