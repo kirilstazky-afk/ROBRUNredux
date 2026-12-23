@@ -7,5 +7,27 @@
         <SolidColorBrush x:Key="WindowBgLight" Color="#121212"/>
         <SolidColorBrush x:Key="AccentGold" Color="#E6B800"/>
         <SolidColorBrush x:Key="AccentRed" Color="#FF1E1E"/>
+
+        <!-- Кисть сетки, на которую ругался XAML -->
+        <DrawingBrush x:Key="GridBrush"
+                      TileMode="Tile"
+                      Viewport="0,0,30,30"
+                      ViewportUnits="Absolute"
+                      Viewbox="0,0,30,30"
+                      ViewboxUnits="Absolute">
+            <DrawingBrush.Drawing>
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#22FFFFFF" Thickness="0.5"/>
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <GeometryGroup>
+                            <LineGeometry StartPoint="0,0" EndPoint="30,0"/>
+                            <LineGeometry StartPoint="0,0" EndPoint="0,30"/>
+                        </GeometryGroup>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
     </Application.Resources>
 </Application>
