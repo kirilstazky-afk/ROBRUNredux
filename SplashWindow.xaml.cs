@@ -3,13 +3,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
-using System.Windows.Controls;              // Canvas, Image, etc.
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
-using Path = System.Windows.Shapes.Path;    // убирает конфликт с System.IO.Path
+using ShapePath = System.Windows.Shapes.Path;
 
 namespace ROBRUNRedux
 {
@@ -112,10 +112,10 @@ namespace ROBRUNRedux
 
                 string[] candidates =
                 {
-                    Path.Combine(baseDir, fileName),
-                    Path.Combine(baseDir, "Resources", fileName),
-                    Path.Combine(Environment.CurrentDirectory, fileName),
-                    Path.Combine(Environment.CurrentDirectory, "Resources", fileName)
+                    System.IO.Path.Combine(baseDir, fileName),
+                    System.IO.Path.Combine(baseDir, "Resources", fileName),
+                    System.IO.Path.Combine(Environment.CurrentDirectory, fileName),
+                    System.IO.Path.Combine(Environment.CurrentDirectory, "Resources", fileName)
                 };
 
                 foreach (var c in candidates)
@@ -616,7 +616,7 @@ namespace ROBRUNRedux
             fig.Segments.Add(new PolyLineSegment(new PointCollection { b, c }, true));
             geo.Figures.Add(fig);
 
-            var glow = new Path
+            var glow = new ShapePath
             {
                 Data = geo,
                 Stroke = new SolidColorBrush(Color.FromArgb(180, 255, 20, 20)),
@@ -635,7 +635,7 @@ namespace ROBRUNRedux
             };
             CracksCanvas.Children.Add(glow);
 
-            var dark = new Path
+            var dark = new ShapePath
             {
                 Data = geo,
                 Stroke = new SolidColorBrush(Color.FromRgb(10, 0, 0)),
@@ -646,7 +646,7 @@ namespace ROBRUNRedux
             };
             CracksCanvas.Children.Add(dark);
 
-            var hot = new Path
+            var hot = new ShapePath
             {
                 Data = geo,
                 Stroke = new SolidColorBrush(Color.FromArgb(240, 255, 65, 35)),
