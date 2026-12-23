@@ -1,22 +1,28 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
-    <UseWPF>true</UseWPF>
     <Nullable>disable</Nullable>
+    <UseWPF>true</UseWPF>
     <ImplicitUsings>disable</ImplicitUsings>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>ROBRUNRedux</AssemblyName>
     <RootNamespace>ROBRUNRedux</RootNamespace>
-    <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="NAudio" Version="2.2.1" />
+    <Content Include="file_00000000802482468db58ebf3a78cf59.png" Condition="Exists('file_00000000802482468db58ebf3a78cf59.png')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="IMG_57c705b0-6be7-4711-ab6e-d75dd5ee70fc.jpg" Condition="Exists('IMG_57c705b0-6be7-4711-ab6e-d75dd5ee70fc.jpg')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="splash_intro.mp3" Condition="Exists('splash_intro.mp3')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="file_000000004334821082ee503f3f0b2e80.png" Condition="Exists('file_000000004334821082ee503f3f0b2e80.png')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
-  <ItemGroup>
-    <Resource Include="app.ico" />
-    <Resource Include="logo.png" />
-  </ItemGroup>
 </Project>
