@@ -11,8 +11,7 @@
         ShowInTaskbar="False"
         Topmost="True"
         Cursor="Hand"
-        MouseLeftButtonDown="OnMouseLeftButtonDown"
-        ClipToBounds="True">
+        MouseLeftButtonDown="OnMouseLeftButtonDown">
 
     <Viewbox Stretch="UniformToFill">
         <Grid x:Name="Viewport" Width="1280" Height="720" ClipToBounds="True" Background="Black">
