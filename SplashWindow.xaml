@@ -14,11 +14,9 @@
         MouseLeftButtonDown="OnMouseLeftButtonDown"
         ClipToBounds="True">
 
-    <!-- Viewbox растягивает 1280x720 координатную сцену на любой монитор без искажений -->
     <Viewbox Stretch="UniformToFill">
         <Grid x:Name="Viewport" Width="1280" Height="720" ClipToBounds="True" Background="Black">
 
-            <!-- Контейнер тряски всего кадра -->
             <Canvas Width="1280" Height="720" ClipToBounds="True">
                 <Canvas.RenderTransform>
                     <TransformGroup>
@@ -27,7 +25,6 @@
                     </TransformGroup>
                 </Canvas.RenderTransform>
 
-                <!-- МИРОВОЙ СЛОЙ: фон + вспышки выстрелов + трещины на крыше -->
                 <Canvas x:Name="WorldHost" Width="1280" Height="720" RenderTransformOrigin="0.5,0.5">
                     <Canvas.RenderTransform>
                         <TransformGroup>
@@ -37,21 +34,16 @@
                         </TransformGroup>
                     </Canvas.RenderTransform>
 
-                    <!-- Фон перестрелки с запасом по краям под движение камеры -->
                     <Image x:Name="BgImage"
                            Width="1520" Height="855"
                            Canvas.Left="-120" Canvas.Top="-68"
                            Stretch="UniformToFill"
                            RenderOptions.BitmapScalingMode="HighQuality"/>
 
-                    <!-- Вспышки выстрелов у стволов -->
                     <Canvas x:Name="MuzzleCanvas" Width="1280" Height="720" IsHitTestVisible="False"/>
-
-                    <!-- Трещины/разлом крыши -->
                     <Canvas x:Name="CracksCanvas" Width="1280" Height="720" IsHitTestVisible="False"/>
                 </Canvas>
 
-                <!-- Виньетка/затемнение на 2.5–4.2s для драмы и контраста крыши -->
                 <Rectangle x:Name="DarkOverlay" Width="1280" Height="720" Opacity="0" IsHitTestVisible="False">
                     <Rectangle.Fill>
                         <RadialGradientBrush Center="0.5,0.45" GradientOrigin="0.5,0.45" RadiusX="0.78" RadiusY="0.78">
@@ -62,7 +54,6 @@
                     </Rectangle.Fill>
                 </Rectangle>
 
-                <!-- Вспышка света на весь кадр от выстрелов -->
                 <Rectangle x:Name="MuzzleFullFlash" Width="1280" Height="720" Opacity="0" IsHitTestVisible="False">
                     <Rectangle.Fill>
                         <RadialGradientBrush Center="0.45,0.45" GradientOrigin="0.45,0.45">
@@ -73,7 +64,6 @@
                     </Rectangle.Fill>
                 </Rectangle>
 
-                <!-- Логотип ROB RUN COSMO REDUX (чёрный фон убирается программно) -->
                 <Image x:Name="LogoImage"
                        Width="430" Height="430"
                        Canvas.Left="425" Canvas.Top="105"
@@ -88,16 +78,8 @@
                             <TranslateTransform x:Name="LogoTranslate" X="0" Y="-240"/>
                         </TransformGroup>
                     </Image.RenderTransform>
-                    <Image.Effect>
-                        <DropShadowEffect x:Name="LogoGlow"
-                                          Color="#FFFF1A1A"
-                                          BlurRadius="38"
-                                          ShadowDepth="0"
-                                          Opacity="0.75"/>
-                    </Image.Effect>
                 </Image>
 
-                <!-- Красно-белая ударная вспышка при вбивании логотипа (4.5s) -->
                 <Rectangle x:Name="ImpactFlash" Width="1280" Height="720" Opacity="0" IsHitTestVisible="False">
                     <Rectangle.Fill>
                         <RadialGradientBrush Center="0.5,0.44" GradientOrigin="0.5,0.44">
@@ -108,9 +90,7 @@
                     </Rectangle.Fill>
                 </Rectangle>
 
-                <!-- Нижний HUD загрузки -->
                 <Canvas x:Name="LoadingHud" Width="1280" Height="720" Opacity="0" IsHitTestVisible="False">
-                    <!-- Плашка BETA 0.2 -->
                     <Border Canvas.Left="1070" Canvas.Top="28"
                             Background="#CC140000" BorderBrush="#FFFF2020"
                             BorderThickness="1.5" CornerRadius="4" Padding="12,4">
@@ -119,7 +99,6 @@
                                    Foreground="#FFFF3B3B"/>
                     </Border>
 
-                    <!-- Текст статуса -->
                     <TextBlock x:Name="StatusText"
                                Canvas.Left="230" Canvas.Top="612"
                                Width="820" Height="24"
@@ -128,7 +107,6 @@
                                Foreground="#FFFF4040"
                                TextAlignment="Left"/>
 
-                    <!-- Фон полосы загрузки -->
                     <Border Canvas.Left="230" Canvas.Top="642"
                             Width="820" Height="24"
                             Background="#CC0A0A0A"
@@ -157,7 +135,6 @@
                         </Grid>
                     </Border>
 
-                    <!-- Процент -->
                     <TextBlock x:Name="PercentText"
                                Canvas.Left="1062" Canvas.Top="642"
                                Width="80" Height="24"
@@ -166,7 +143,6 @@
                                Foreground="#FFFF4D4D"
                                TextAlignment="Left"/>
 
-                    <!-- Подсказка пропуска -->
                     <TextBlock Canvas.Left="950" Canvas.Top="688"
                                Text="ЛКМ — ПРОПУСТИТЬ"
                                FontFamily="Segoe UI" FontSize="11"
