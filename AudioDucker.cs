@@ -96,7 +96,6 @@ namespace ROBRUNRedux
         private static DateTime _lastScan = DateTime.MinValue;
         private static bool _isMuted;
         private static DateTime _unmuteAt = DateTime.MinValue;
-        private static readonly Guid EventContext = Guid.Empty;
 
         public static void EnsureSession()
         {
@@ -149,8 +148,9 @@ namespace ROBRUNRedux
             EnsureSession();
             try
             {
+                Guid ctx = Guid.Empty;
                 foreach (var vol in _gameVolumes)
-                    vol.SetMute(true, ref EventContext);
+                    vol.SetMute(true, ref ctx);
 
                 _isMuted = true;
                 _unmuteAt = DateTime.UtcNow.AddMilliseconds(milliseconds);
@@ -168,8 +168,9 @@ namespace ROBRUNRedux
         {
             try
             {
+                Guid ctx = Guid.Empty;
                 foreach (var vol in _gameVolumes)
-                    vol.SetMute(false, ref EventContext);
+                    vol.SetMute(false, ref ctx);
             }
             catch { }
             _isMuted = false;
