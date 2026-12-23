@@ -17,31 +17,19 @@ namespace ROBRUNRedux
         [StructLayout(LayoutKind.Sequential)]
         private struct RAMP
         {
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)]
-            public ushort[] Red;
-
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)]
-            public ushort[] Green;
-
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)]
-            public ushort[] Blue;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)] public ushort[] Red;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)] public ushort[] Green;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)] public ushort[] Blue;
         }
 
         public static void ApplyFromSettings()
         {
-            var ramp = BuildRamp(
-                Settings.GammaBrightness,
-                Settings.GammaContrast,
-                Settings.GammaR,
-                Settings.GammaG,
-                Settings.GammaB);
-            Apply(ramp);
+            Apply(BuildRamp(Settings.GammaBrightness, Settings.GammaContrast, Settings.GammaR, Settings.GammaG, Settings.GammaB));
         }
 
         public static void Reset()
         {
-            var ramp = BuildRamp(1.0, 1.0, 1.0, 1.0, 1.0);
-            Apply(ramp);
+            Apply(BuildRamp(1.0, 1.0, 1.0, 1.0, 1.0));
         }
 
         private static void Apply(RAMP ramp)
