@@ -1,224 +1,395 @@
 using System;
-using System.Diagnostics;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace ROBRUNRedux
 {
     public partial class OverlayWindow : Window
     {
-        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h, int index);
-        [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr h, int index, int value);
-        [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
-        [DllImport("user32.dll")] private static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
-        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+        private const int GWL_EXSTYLE = -20;
+        private const int WS_EX_TRANSPARENT = 0x20;
+        private const int WS_EX_TOOLWINDOW = 0x80;
+        private const int WS_EX_NOACTIVATE = 0x08000000;
 
-        private readonly ScreenSampler _sampler = new ScreenSampler();
+        private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        private const uint SWP_NOSIZE = 0x0001;
+        private const uint SWP_NOMOVE = 0x0002;
+        private const uint SWP_NOACTIVATE = 0x0010;
+        private const uint SWP_SHOWWINDOW = 0x0040;
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")]
+        private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
+        private static extern IntPtr GetWindowLongPtr32(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
+        private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLong")]
+        private static extern IntPtr SetWindowLongPtr32(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(
+            IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int vKey);
+
+        private static IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex) =>
+            IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, nIndex) : GetWindowLongPtr32(hWnd, nIndex);
+
+        private static IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong) =>
+            IntPtr.Size == 8 ? SetWindowLongPtr64(hWnd, nIndex, dwNewLong) : SetWindowLongPtr32(hWnd, nIndex, dwNewLong);
+
+        private readonly DispatcherTimer _timer;
+        private IntPtr _hwnd = IntPtr.Zero;
+
         private readonly CloudSky _sky = new CloudSky();
-        private readonly FpsBooster _booster = new FpsBooster();
-        private readonly GameDetector _detector = new GameDetector();
-        private readonly FullscreenHelper _fullscreen = new FullscreenHelper();
-        private AudioDucker _audioDucker;
-        private AudioShotDetector _shotDetector;
-        private CustomBulletTracers _tracers;
-        private CrosshairRenderer _crosshair;
+        private readonly WriteableBitmap _skyBitmap;
 
-        private WriteableBitmap _bitmap;
-        private byte[] _frameBuffer, _maskBuffer;
-        private int _bufW, _bufH, _lastScaleDiv = -1;
-        private IntPtr _hwnd;
-        private DateTime _lastTopmost = DateTime.MinValue;
-        private readonly Stopwatch _sw = Stopwatch.StartNew();
-        private double _lastFrameMs, _lastBrightness, _lastBlue;
-        private bool _wasInsert, _wasEnd, _gammaApplied;
+        private double _startTime;
+        private bool _lastGameActive;
+        private long _lastFpsRefresh;
+        private bool _prevLmbDown;
 
-        public AppSettings Settings { get; set; } = new AppSettings();
-        public int CurrentOverlayFps => _booster.CurrentOverlayFps;
-        public Action OnRequestMenu { get; set; }
+        private struct Tracer
+        {
+            public double X1, Y1, X2, Y2;
+            public double CreatedMs;
+            public double DurationMs;
+            public Color Color;
+            public double Width;
+        }
+
+        private readonly List<Tracer> _tracers = new List<Tracer>();
 
         public OverlayWindow()
         {
             InitializeComponent();
-            SourceInitialized += OnSourceReady;
-            Loaded += (_, _) => OnLoaded();
-            Closed += (_, _) => Cleanup();
+
+            AudioDucker.InitWavs();
+
+            _skyBitmap = new WriteableBitmap(CloudSky.GW, CloudSky.GH, 96, 96, PixelFormats.Pbgra32, null);
+            SkyImage.Source = _skyBitmap;
+
+            Settings.Changed += OnSettingsChanged;
+
+            Loaded += (_, __) =>
+            {
+                ForceTopmost();
+                _startTime = Environment.TickCount64 / 1000.0;
+                _lastGameActive = GameDetector.IsGameActive();
+                RedrawCrosshair();
+            };
+
+            SizeChanged += (_, __) => RedrawCrosshair();
+
+            Closed += (_, __) =>
+            {
+                Settings.Changed -= OnSettingsChanged;
+                _timer?.Stop();
+                AudioDucker.Shutdown();
+            };
+
+            _timer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(33) // ~30 FPS для оверлея — плавно и без нагрузки
+            };
+            _timer.Tick += OnTick;
+            _timer.Start();
         }
 
-        private void OnSourceReady(object sender, EventArgs e)
+        protected override void OnSourceInitialized(EventArgs e)
         {
+            base.OnSourceInitialized(e);
+
             _hwnd = new WindowInteropHelper(this).Handle;
-            // прозрачное для мыши, без фокуса, скрыто из Alt+Tab
-            SetWindowLong(_hwnd, -20, GetWindowLong(_hwnd, -20) | 0x20 | 0x80000 | 0x08000000 | 0x80);
-            SetWindowDisplayAffinity(_hwnd, 0x11);
+            IntPtr ex = GetWindowLongPtr(_hwnd, GWL_EXSTYLE);
+            long style = ex.ToInt64() | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+            SetWindowLongPtr(_hwnd, GWL_EXSTYLE, new IntPtr(style));
+
+            ForceTopmost();
         }
 
-        private void OnLoaded()
+        private void ForceTopmost()
         {
-            RecreateBuffer();
-            _crosshair = new CrosshairRenderer(CrosshairCanvas, _detector);
-            try
+            if (_hwnd != IntPtr.Zero)
             {
-                _shotDetector = new AudioShotDetector();
-                _shotDetector.Start();
-                _tracers = new CustomBulletTracers(TracerCanvas, _detector, _shotDetector);
-            }
-            catch (Exception ex) { MessageBox.Show("Трекеры не запустились: " + ex.Message); }
-
-            _fullscreen.EnableFullscreenOptimizationsForGame();
-            UpdateAudioDucker();
-            CompositionTarget.Rendering += OnRendering;
-        }
-
-        public void RecreateBuffer()
-        {
-            Left = 0;
-            Top = 0;
-            Width = SystemParameters.PrimaryScreenWidth;
-            Height = SystemParameters.PrimaryScreenHeight;
-
-            _lastScaleDiv = Math.Clamp(Settings.RenderScaleDiv, 1, 4);
-            _bufW = Math.Max(64, (int)(Width / (_lastScaleDiv * 4)));
-            _bufH = Math.Max(64, (int)(Height / (_lastScaleDiv * 4)));
-            _bitmap = new WriteableBitmap(_bufW, _bufH, 96, 96, PixelFormats.Pbgra32, null);
-            _frameBuffer = new byte[_bufW * _bufH * 4];
-            _maskBuffer = new byte[_bufW * _bufH];
-            OverlayImage.Source = _bitmap;
-        }
-
-        public void UpdateAudioDucker()
-        {
-            if (Settings.DuckExternalAudio)
-            {
-                _audioDucker ??= new AudioDucker();
-                _audioDucker.SetExternalAppsVolume((float)(Settings.ExternalVolume / 100.0));
-            }
-            else _audioDucker?.SetExternalAppsVolume(1.0f);
-        }
-
-        private static void ToggleMenu()
-        {
-            Window menu = Application.Current.MainWindow;
-            if (menu == null) return;
-            if (menu.WindowState == WindowState.Minimized)
-            {
-                menu.WindowState = WindowState.Normal;
-                menu.Topmost = true;
-                menu.Activate();
-            }
-            else
-            {
-                menu.Topmost = false;
-                menu.WindowState = WindowState.Minimized;
+                SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             }
         }
 
-        private bool Down(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
-
-        private void OnRendering(object sender, EventArgs e)
+        private void OnSettingsChanged()
         {
-            double now = _sw.Elapsed.TotalMilliseconds;
-            double dt = Math.Clamp((now - _lastFrameMs) / 1000.0, 0, 0.1);
-            _lastFrameMs = now;
-
-            bool insert = Down(0x2D), end = Down(0x23);
-            if (insert && !_wasInsert) ToggleMenu();
-            if (end && !_wasEnd && _detector.BindForeground())
-                System.Media.SystemSounds.Asterisk.Play();
-            _wasInsert = insert;
-            _wasEnd = end;
-
-            if (_lastScaleDiv != Math.Clamp(Settings.RenderScaleDiv, 1, 4)) RecreateBuffer();
-
-            _crosshair?.Update(dt);
-
-            if (!_detector.IsGameForeground())
+            Dispatcher.BeginInvoke(new Action(() =>
             {
-                OverlayImage.Visibility = TracerCanvas.Visibility = NightTint.Visibility = Visibility.Collapsed;
-                RestoreGamma();
+                ForceTopmost();
+                RedrawCrosshair();
+            }));
+        }
+
+        private void OnTick(object sender, EventArgs e)
+        {
+            ForceTopmost();
+            AudioDucker.UpdateMuteState();
+
+            if (Settings.FpsBoostEnabled &&
+                (Environment.TickCount64 - _lastFpsRefresh) > 1000)
+            {
+                _lastFpsRefresh = Environment.TickCount64;
+                FpsBooster.Refresh();
+            }
+
+            bool gameActive = GameDetector.IsGameActive();
+            if (gameActive != _lastGameActive)
+            {
+                _lastGameActive = gameActive;
+                RedrawCrosshair();
+            }
+
+            bool showOverlay = Settings.OverlayEnabled && (gameActive || Settings.SkyEnabled);
+
+            if (!showOverlay)
+            {
+                SkyImage.Visibility = Visibility.Collapsed;
+                CrosshairCanvas.Visibility = Visibility.Collapsed;
+                TracerCanvas.Visibility = Visibility.Collapsed;
                 return;
             }
-            OverlayImage.Visibility = TracerCanvas.Visibility = Visibility.Visible;
 
-            if ((DateTime.UtcNow - _lastTopmost).TotalMilliseconds > 500)
+            SkyImage.Visibility = Visibility.Visible;
+            CrosshairCanvas.Visibility = Settings.CrosshairEnabled ? Visibility.Visible : Visibility.Collapsed;
+            TracerCanvas.Visibility = Visibility.Visible;
+
+            double nowSec = Environment.TickCount64 / 1000.0 - _startTime;
+
+            // Небо
+            if (Settings.SkyEnabled)
+                _sky.Update(_skyBitmap, nowSec);
+
+            // Детект выстрела (ЛКМ) для звука и трассеров
+            bool lmbDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+            if (lmbDown && !_prevLmbDown && gameActive)
             {
-                _lastTopmost = DateTime.UtcNow;
-                if (Settings.ForceBorderless)
-                    _fullscreen.EnsureBorderlessFullscreen(_detector.GetGameWindowHandle());
-                SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13);
-            }
-
-            _tracers?.Update(now);
-
-            if (_booster.CanRender(Settings.OverlayFps))
-            {
-                Array.Clear(_frameBuffer, 0, _frameBuffer.Length);
-                if (Settings.EnableNightSky || Settings.EnableNightMask)
+                if (Settings.SoundReduxEnabled)
                 {
-                    _sampler.Capture(_bufW, _bufH);
-                    _sampler.BuildSkyMask(_maskBuffer);
+                    AudioDucker.DuckBriefly(130);
+                    AudioDucker.PlayRedux();
                 }
-                if (Settings.EnableNightSky)
-                    _sky.Render(_frameBuffer, _maskBuffer, _bufW, _bufH,
-                        _booster.ElapsedSeconds, Settings, _sampler.AverageSkyColor);
-                _bitmap.WritePixels(new Int32Rect(0, 0, _bufW, _bufH), _frameBuffer, _bufW * 4, 0);
-                _booster.MarkFrame(now);
-            }
 
-            UpdateTint();
-            UpdateGamma();
+                if (Settings.TracersEnabled)
+                    SpawnTracer(nowSec);
+            }
+            _prevLmbDown = lmbDown;
+
+            RedrawTracers(nowSec);
         }
 
-        private void UpdateTint()
+        private void SpawnTracer(double nowSec)
         {
-            byte alpha = (byte)Math.Clamp((int)(Settings.NightMaskStrength * 1.1), 0, 68);
-            if (!Settings.EnableNightMask || _sampler.IsInterior || alpha == 0)
+            double w = TracerCanvas.ActualWidth;
+            double h = TracerCanvas.ActualHeight;
+            if (w <= 0 || h <= 0) return;
+
+            double cx = w / 2.0;
+            double cy = h / 2.0;
+
+            double angle = (new Random().NextDouble() - 0.5) * 0.35;
+            double len = Settings.TracersLength;
+
+            _tracers.Add(new Tracer
             {
-                NightTint.Visibility = Visibility.Collapsed;
-                return;
-            }
-
-            Color c = Settings.SkyPreset == 1 ? Color.FromArgb(alpha, 28, 6, 4)
-                    : Settings.SkyPreset == 2 ? Color.FromArgb(alpha, 14, 6, 36)
-                    : Color.FromArgb(alpha, 6, 14, 36);
-            if (NightTint.Fill is not SolidColorBrush old || old.Color != c)
-                NightTint.Fill = new SolidColorBrush(c);
-            NightTint.Visibility = Visibility.Visible;
+                X1 = cx + 6,
+                Y1 = cy + 8,
+                X2 = cx + 6 + Math.Cos(angle) * len,
+                Y2 = cy + 8 + Math.Sin(angle) * len,
+                CreatedMs = nowSec * 1000.0,
+                DurationMs = Settings.TracersDurationMs,
+                Color = Settings.TracersColor,
+                Width = Settings.TracersWidth
+            });
         }
 
-        private void UpdateGamma()
+        private void RedrawTracers(double nowSec)
         {
-            if (!Settings.EnableGammaControl)
+            TracerCanvas.Children.Clear();
+            if (_tracers.Count == 0) return;
+
+            double nowMs = nowSec * 1000.0;
+
+            for (int i = _tracers.Count - 1; i >= 0; i--)
             {
-                RestoreGamma();
-                return;
+                var tr = _tracers[i];
+                double age = nowMs - tr.CreatedMs;
+
+                if (age > tr.DurationMs)
+                {
+                    _tracers.RemoveAt(i);
+                    continue;
+                }
+
+                double k = 1.0 - age / tr.DurationMs;
+                Color c = tr.Color;
+                c.A = (byte)Math.Clamp(255.0 * k, 0, 255);
+
+                TracerCanvas.Children.Add(new Line
+                {
+                    X1 = tr.X1,
+                    Y1 = tr.Y1,
+                    X2 = tr.X2,
+                    Y2 = tr.Y2,
+                    Stroke = new SolidColorBrush(c),
+                    StrokeThickness = tr.Width * (0.5 + 0.5 * k),
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round
+                });
             }
-            if (_gammaApplied && Settings.GammaBrightness == _lastBrightness && Settings.BlueShift == _lastBlue) return;
-
-            GammaRamp.ApplySoftNight(Settings.GammaBrightness, Settings.BlueShift);
-            _gammaApplied = true;
-            _lastBrightness = Settings.GammaBrightness;
-            _lastBlue = Settings.BlueShift;
         }
 
-        private void RestoreGamma()
+        private void RedrawCrosshair()
         {
-            if (!_gammaApplied) return;
-            GammaRamp.Restore();
-            _gammaApplied = false;
+            CrosshairCanvas.Children.Clear();
+
+            if (!Settings.CrosshairEnabled) return;
+
+            double w = CrosshairCanvas.ActualWidth;
+            double h = CrosshairCanvas.ActualHeight;
+            if (w <= 0 || h <= 0) return;
+
+            double cx = w / 2.0;
+            double cy = h / 2.0;
+
+            Color color = Settings.CrosshairColor;
+            color.A = (byte)Math.Clamp(255.0 * Settings.CrosshairOpacity, 0, 255);
+
+            double size = Settings.CrosshairSize;
+            double thickness = Settings.CrosshairThickness;
+            double gap = Settings.CrosshairGap;
+            int style = Settings.CrosshairStyle;
+
+            if (style == 0)
+            {
+                DrawDot(cx, cy, size, color);
+            }
+            else if (style == 1)
+            {
+                DrawCross(cx, cy, size, thickness, gap, color);
+            }
+            else if (style == 2)
+            {
+                DrawCross(cx, cy, size, thickness, gap, color);
+                DrawDot(cx, cy, Math.Max(2.0, thickness * 1.8), color);
+            }
+            else if (style == 3)
+            {
+                DrawCircle(cx, cy, size, thickness, color);
+            }
         }
 
-        private void Cleanup()
+        private void DrawLine(Canvas canvas, double x1, double y1, double x2, double y2, double thickness, Color color)
         {
-            CompositionTarget.Rendering -= OnRendering;
-            GammaRamp.Restore();
-            _tracers?.Dispose();
-            _crosshair?.Dispose();
-            _shotDetector?.Dispose();
-            _audioDucker?.Dispose();
-            _sampler.Dispose();
+            double opacity = color.A / 255.0;
+
+            if (Settings.CrosshairOutline)
+            {
+                canvas.Children.Add(new Line
+                {
+                    X1 = x1, Y1 = y1, X2 = x2, Y2 = y2,
+                    Stroke = Brushes.Black,
+                    StrokeThickness = thickness + 2.0,
+                    StrokeStartLineCap = PenLineCap.Flat,
+                    StrokeEndLineCap = PenLineCap.Flat,
+                    Opacity = opacity
+                });
+            }
+
+            canvas.Children.Add(new Line
+            {
+                X1 = x1, Y1 = y1, X2 = x2, Y2 = y2,
+                Stroke = new SolidColorBrush(color),
+                StrokeThickness = thickness,
+                StrokeStartLineCap = PenLineCap.Flat,
+                StrokeEndLineCap = PenLineCap.Flat
+            });
+        }
+
+        private void DrawDot(double cx, double cy, double diameter, Color color)
+        {
+            double r = diameter / 2.0;
+            double opacity = color.A / 255.0;
+
+            if (Settings.CrosshairOutline)
+            {
+                var outline = new Ellipse
+                {
+                    Width = diameter + 2.0,
+                    Height = diameter + 2.0,
+                    Fill = Brushes.Black,
+                    Opacity = opacity
+                };
+                Canvas.SetLeft(outline, cx - r - 1.0);
+                Canvas.SetTop(outline, cy - r - 1.0);
+                CrosshairCanvas.Children.Add(outline);
+            }
+
+            var dot = new Ellipse
+            {
+                Width = diameter,
+                Height = diameter,
+                Fill = new SolidColorBrush(color)
+            };
+            Canvas.SetLeft(dot, cx - r);
+            Canvas.SetTop(dot, cy - r);
+            CrosshairCanvas.Children.Add(dot);
+        }
+
+        private void DrawCross(double cx, double cy, double size, double thickness, double gap, Color color)
+        {
+            DrawLine(CrosshairCanvas, cx, cy - gap - size, cx, cy - gap, thickness, color);
+            DrawLine(CrosshairCanvas, cx, cy + gap, cx, cy + gap + size, thickness, color);
+            DrawLine(CrosshairCanvas, cx - gap - size, cy, cx - gap, cy, thickness, color);
+            DrawLine(CrosshairCanvas, cx + gap, cy, cx + gap + size, cy, thickness, color);
+        }
+
+        private void DrawCircle(double cx, double cy, double diameter, double thickness, Color color)
+        {
+            double opacity = color.A / 255.0;
+            double outerSize = diameter + thickness;
+
+            if (Settings.CrosshairOutline)
+            {
+                var outline = new Ellipse
+                {
+                    Width = outerSize + 2.0,
+                    Height = outerSize + 2.0,
+                    Stroke = Brushes.Black,
+                    StrokeThickness = thickness + 2.0,
+                    Opacity = opacity
+                };
+                Canvas.SetLeft(outline, cx - outerSize / 2.0 - 1.0);
+                Canvas.SetTop(outline, cy - outerSize / 2.0 - 1.0);
+                CrosshairCanvas.Children.Add(outline);
+            }
+
+            var circle = new Ellipse
+            {
+                Width = outerSize,
+                Height = outerSize,
+                Stroke = new SolidColorBrush(color),
+                StrokeThickness = thickness
+            };
+            Canvas.SetLeft(circle, cx - outerSize / 2.0);
+            Canvas.SetTop(circle, cy - outerSize / 2.0);
+            CrosshairCanvas.Children.Add(circle);
         }
     }
 }
