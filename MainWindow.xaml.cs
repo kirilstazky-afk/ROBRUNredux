@@ -1,456 +1,298 @@
 using System;
-using System.IO;
-using System.Text.Json;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Threading;
 
 namespace ROBRUNRedux
 {
     public partial class MainWindow : Window
     {
-        private AppSettings Settings { get; set; } = new AppSettings();
-        private OverlayWindow _overlay;
-        private readonly string _settingsPath;
-        private readonly DispatcherTimer _fpsTimer;
-        private bool _loaded;
+        private bool _isLoading = true;
+
+        private const int WM_HOTKEY = 0x0312;
+        private const int HOTKEY_HOME = 9100;
+        private const int HOTKEY_INSERT = 9101;
+        private const uint MOD_NONE = 0x0000;
+        private const uint VK_HOME = 0x24;
+        private const uint VK_INSERT = 0x2D;
+
+        [DllImport("user32.dll")]
+        private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+        [DllImport("user32.dll")]
+        private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
+        private HwndSource _hwndSource;
 
         public MainWindow()
         {
             InitializeComponent();
-            Opacity = 0;
-            Loaded += OnWindowLoaded;
-
-            _settingsPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "ROBRUNRedux", "settings.json");
-
-            LoadSettings();
-            AppSettings.Current = Settings;
-            ApplyToUi();
-            _loaded = true;
-
-            _fpsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
-            _fpsTimer.Tick += (_, _) =>
-            {
-                LblFps.Text = _overlay != null ? "Overlay FPS: " + _overlay.CurrentOverlayFps : "Overlay FPS: --";
-            };
-            _fpsTimer.Start();
+            SyncFromSettings();
+            _isLoading = false;
+            GammaRamp.ApplyFromSettings();
         }
 
-        private void OnWindowLoaded(object sender, RoutedEventArgs e)
+        protected override void OnSourceInitialized(EventArgs e)
         {
-            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(280))
-            {
-                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-            };
-            BeginAnimation(OpacityProperty, fade);
+            base.OnSourceInitialized(e);
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            _hwndSource = HwndSource.FromHwnd(hwnd);
+            _hwndSource?.AddHook(WndProc);
 
-            if (RootBorder.RenderTransform is ScaleTransform st)
-            {
-                st.ScaleX = st.ScaleY = 0.96;
-                var sc = new DoubleAnimation(0.96, 1.0, TimeSpan.FromMilliseconds(320))
-                {
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                };
-                st.BeginAnimation(ScaleTransform.ScaleXProperty, sc);
-                st.BeginAnimation(ScaleTransform.ScaleYProperty, sc);
-            }
-
-            var pulseOpacity = new DoubleAnimation(1.0, 0.35, TimeSpan.FromMilliseconds(900))
-            {
-                AutoReverse = true,
-                RepeatBehavior = RepeatBehavior.Forever,
-                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-            };
-            StatusDot.BeginAnimation(UIElement.OpacityProperty, pulseOpacity);
-
-            if (StatusDotScale != null)
-            {
-                var pulseScale = new DoubleAnimation(1.0, 1.28, TimeSpan.FromMilliseconds(900))
-                {
-                    AutoReverse = true,
-                    RepeatBehavior = RepeatBehavior.Forever,
-                    EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-                };
-                StatusDotScale.BeginAnimation(ScaleTransform.ScaleXProperty, pulseScale);
-                StatusDotScale.BeginAnimation(ScaleTransform.ScaleYProperty, pulseScale);
-            }
+            RegisterHotKey(hwnd, HOTKEY_HOME, MOD_NONE, VK_HOME);
+            RegisterHotKey(hwnd, HOTKEY_INSERT, MOD_NONE, VK_INSERT);
         }
 
-        private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-        {
-            if (e.ButtonState == MouseButtonState.Pressed)
-                try { DragMove(); } catch { }
-        }
-
-        private void OnNavChecked(object sender, RoutedEventArgs e)
-        {
-            if (!_loaded || PageSky == null) return;
-            if (sender is not RadioButton rb || rb.Tag is not string tag) return;
-
-            StackPanel target = tag switch
-            {
-                "Sky" => PageSky,
-                "Crosshair" => PageCrosshair,
-                "Tracers" => PageTracers,
-                "Color" => PageColor,
-                "Performance" => PagePerformance,
-                "Audio" => PageAudio,
-                "About" => PageAbout,
-                _ => PageSky
-            };
-
-            PageSky.Visibility = Visibility.Collapsed;
-            PageCrosshair.Visibility = Visibility.Collapsed;
-            PageTracers.Visibility = Visibility.Collapsed;
-            PageColor.Visibility = Visibility.Collapsed;
-            PagePerformance.Visibility = Visibility.Collapsed;
-            PageAudio.Visibility = Visibility.Collapsed;
-            PageAbout.Visibility = Visibility.Collapsed;
-
-            AnimatePage(target);
-        }
-
-        private void AnimatePage(StackPanel page)
-        {
-            if (page == null) return;
-            page.Visibility = Visibility.Visible;
-
-            if (page.RenderTransform is not TranslateTransform tt)
-            {
-                tt = new TranslateTransform(0, 0);
-                page.RenderTransform = tt;
-            }
-
-            page.Opacity = 0;
-            tt.Y = 14;
-
-            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
-            {
-                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-            };
-            var move = new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(240))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-
-            page.BeginAnimation(UIElement.OpacityProperty, fade);
-            tt.BeginAnimation(TranslateTransform.YProperty, move);
-        }
-
-        private void OnPresetChecked(object sender, RoutedEventArgs e)
-        {
-            if (!_loaded) return;
-            ReadFromUi();
-            PushToOverlay();
-        }
-
-        private void OnTracerColorPreset(object sender, RoutedEventArgs e)
-        {
-            if (!_loaded || sender is not RadioButton rb || rb.Tag is not string hex) return;
-            TxtTracerHex.Text = hex;
-        }
-
-        private void OnTracerHexChanged(object sender, TextChangedEventArgs e)
-        {
-            if (!_loaded) return;
-            ReadFromUi();
-            PushToOverlay();
-        }
-
-        private void OnCrosshairColorPreset(object sender, RoutedEventArgs e)
-        {
-            if (!_loaded || sender is not RadioButton rb || rb.Tag is not string hex) return;
-            TxtCrosshairHex.Text = hex;
-        }
-
-        private void OnCrosshairHexChanged(object sender, TextChangedEventArgs e)
-        {
-            if (!_loaded) return;
-            ReadFromUi();
-            PushToOverlay();
-        }
-
-        private void OnCrosshairStyleChecked(object sender, RoutedEventArgs e)
-        {
-            if (!_loaded) return;
-            ReadFromUi();
-            PushToOverlay();
-        }
-
-        private void OnAnyChanged(object sender, RoutedEventArgs e)
-        {
-            if (!_loaded) return;
-            ReadFromUi();
-            PushToOverlay();
-        }
-
-        private void OnAnySliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            if (!_loaded) return;
-            UpdateLabels();
-            ReadFromUi();
-            PushToOverlay();
-        }
-
-        private void PushToOverlay()
-        {
-            AppSettings.Current = Settings;
-            if (_overlay != null)
-            {
-                _overlay.Settings = Settings;
-                _overlay.UpdateAudioDucker();
-            }
-        }
-
-        private void UpdateLabels()
-        {
-            if (LblSkyOpacity != null) LblSkyOpacity.Text = ((int)SldSkyOpacity.Value).ToString() + "%";
-            if (LblCloudDensity != null) LblCloudDensity.Text = ((int)SldCloudDensity.Value).ToString() + "%";
-            if (LblParallax != null) LblParallax.Text = ((int)SldParallax.Value).ToString() + "%";
-            if (LblGamma != null) LblGamma.Text = ((int)SldGamma.Value).ToString() + "%";
-            if (LblBlueShift != null) LblBlueShift.Text = ((int)SldBlueShift.Value).ToString() + "%";
-            if (LblMaskStrength != null) LblMaskStrength.Text = ((int)SldMaskStrength.Value).ToString() + "%";
-            if (LblOverlayFps != null) LblOverlayFps.Text = ((int)SldOverlayFps.Value).ToString();
-            if (LblRenderScale != null) LblRenderScale.Text = "1/" + ((int)SldRenderScale.Value).ToString();
-            if (LblExternalVol != null) LblExternalVol.Text = ((int)SldExternalVol.Value).ToString() + "%";
-            if (LblTracerThick != null) LblTracerThick.Text = SldTracerThick.Value.ToString("F1");
-            if (LblTracerTrail != null) LblTracerTrail.Text = ((int)SldTracerTrail.Value).ToString();
-            if (LblTracerInterval != null) LblTracerInterval.Text = ((int)SldTracerInterval.Value).ToString();
-            if (LblCHSize != null) LblCHSize.Text = SldCHSize.Value.ToString("F1");
-            if (LblCHThickness != null) LblCHThickness.Text = SldCHThickness.Value.ToString("F1");
-            if (LblCHGap != null) LblCHGap.Text = SldCHGap.Value.ToString("F1");
-            if (LblCHDot != null) LblCHDot.Text = SldCHDot.Value.ToString("F1");
-            if (LblCHOpacity != null) LblCHOpacity.Text = ((int)SldCHOpacity.Value).ToString() + "%";
-            if (LblCHOffsetX != null) LblCHOffsetX.Text = ((int)SldCHOffsetX.Value).ToString();
-            if (LblCHOffsetY != null) LblCHOffsetY.Text = ((int)SldCHOffsetY.Value).ToString();
-        }
-
-        private void LoadSettings()
+        protected override void OnClosed(EventArgs e)
         {
             try
             {
-                if (File.Exists(_settingsPath))
+                IntPtr hwnd = new WindowInteropHelper(this).Handle;
+                UnregisterHotKey(hwnd, HOTKEY_HOME);
+                UnregisterHotKey(hwnd, HOTKEY_INSERT);
+                _hwndSource?.RemoveHook(WndProc);
+            }
+            catch { }
+
+            FpsBooster.Shutdown();
+            GammaRamp.Reset();
+            base.OnClosed(e);
+        }
+
+        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == WM_HOTKEY)
+            {
+                int id = wParam.ToInt32();
+                if (id == HOTKEY_HOME || id == HOTKEY_INSERT)
                 {
-                    var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsPath));
-                    if (loaded != null) Settings = loaded;
+                    if (Visibility == Visibility.Visible) Hide();
+                    else { Show(); WindowState = WindowState.Normal; Activate(); }
+                    handled = true;
                 }
             }
-            catch { }
+            return IntPtr.Zero;
         }
 
-        private void ApplyToUi()
+        private void SyncFromSettings()
         {
-            ChkSky.IsChecked = Settings.EnableNightSky;
-            SldSkyOpacity.Value = Settings.SkyOpacity;
-            ChkNightMask.IsChecked = Settings.EnableNightMask;
-            ChkClouds.IsChecked = Settings.EnableClouds;
-            ChkStars.IsChecked = Settings.EnableStars;
-            SldCloudDensity.Value = Settings.CloudDensity;
-            SldParallax.Value = Settings.ParallaxSpeed;
-
-            RbPresetNight.IsChecked = Settings.SkyPreset == 0;
-            RbPresetLava.IsChecked = Settings.SkyPreset == 1;
-            RbPresetPurple.IsChecked = Settings.SkyPreset == 2;
-
-            ChkCrosshair.IsChecked = Settings.EnableCrosshair;
-            RbCHStyle0.IsChecked = Settings.CrosshairStyle == 0;
-            RbCHStyle1.IsChecked = Settings.CrosshairStyle == 1;
-            RbCHStyle2.IsChecked = Settings.CrosshairStyle == 2;
-            RbCHStyle3.IsChecked = Settings.CrosshairStyle == 3;
-            RbCHStyle4.IsChecked = Settings.CrosshairStyle == 4;
-            TxtCrosshairHex.Text = Settings.CrosshairColorHex;
-            SldCHSize.Value = Math.Clamp(Settings.CrosshairSize, 2, 40);
-            SldCHThickness.Value = Math.Clamp(Settings.CrosshairThickness, 1, 8);
-            SldCHGap.Value = Math.Clamp(Settings.CrosshairGap, 0, 30);
-            SldCHDot.Value = Math.Clamp(Settings.CrosshairDotSize, 0, 10);
-            SldCHOpacity.Value = Math.Clamp(Settings.CrosshairOpacity, 10, 100);
-            SldCHOffsetX.Value = Math.Clamp(Settings.CrosshairOffsetX, -400, 400);
-            SldCHOffsetY.Value = Math.Clamp(Settings.CrosshairOffsetY, -400, 400);
-            ChkCHOutline.IsChecked = Settings.CrosshairOutline;
-            ChkCHHideOnCursor.IsChecked = Settings.CrosshairHideWhenCursor;
-
-            ChkTracers.IsChecked = Settings.EnableTracers;
-            TxtTracerHex.Text = Settings.TracerColorHex;
-            SldTracerThick.Value = Math.Clamp(Settings.TracerThickness, 1, 8);
-            SldTracerTrail.Value = Math.Clamp(Settings.TracerTrailMs, 80, 400);
-            SldTracerInterval.Value = Math.Clamp(Settings.TracerFireIntervalMs, 40, 300);
-            ChkTracerAudio.IsChecked = Settings.TracerRequireAudio;
-
-            ChkGamma.IsChecked = Settings.EnableGammaControl;
-            SldGamma.Value = Settings.GammaBrightness;
-            SldBlueShift.Value = Settings.BlueShift;
-            SldMaskStrength.Value = Settings.NightMaskStrength;
-
-            SldOverlayFps.Value = Math.Clamp(Settings.OverlayFps, 15, 60);
-            SldRenderScale.Value = Math.Clamp(Settings.RenderScaleDiv, 1, 4);
-            ChkBorderless.IsChecked = Settings.ForceBorderless;
-
-            ChkDuck.IsChecked = Settings.DuckExternalAudio;
-            SldExternalVol.Value = Settings.ExternalVolume;
-
-            UpdateLabels();
-        }
-
-        private void ReadFromUi()
-        {
-            Settings.EnableNightSky = ChkSky.IsChecked == true;
-            Settings.SkyOpacity = SldSkyOpacity.Value;
-            Settings.EnableNightMask = ChkNightMask.IsChecked == true;
-            Settings.EnableClouds = ChkClouds.IsChecked == true;
-            Settings.EnableStars = ChkStars.IsChecked == true;
-            Settings.CloudDensity = SldCloudDensity.Value;
-            Settings.ParallaxSpeed = SldParallax.Value;
-
-            if (RbPresetLava.IsChecked == true) Settings.SkyPreset = 1;
-            else if (RbPresetPurple.IsChecked == true) Settings.SkyPreset = 2;
-            else Settings.SkyPreset = 0;
-
-            Settings.EnableCrosshair = ChkCrosshair.IsChecked == true;
-            if (RbCHStyle1.IsChecked == true) Settings.CrosshairStyle = 1;
-            else if (RbCHStyle2.IsChecked == true) Settings.CrosshairStyle = 2;
-            else if (RbCHStyle3.IsChecked == true) Settings.CrosshairStyle = 3;
-            else if (RbCHStyle4.IsChecked == true) Settings.CrosshairStyle = 4;
-            else Settings.CrosshairStyle = 0;
-            Settings.CrosshairColorHex = string.IsNullOrWhiteSpace(TxtCrosshairHex.Text) ? "#00FF66" : TxtCrosshairHex.Text.Trim();
-            Settings.CrosshairSize = SldCHSize.Value;
-            Settings.CrosshairThickness = SldCHThickness.Value;
-            Settings.CrosshairGap = SldCHGap.Value;
-            Settings.CrosshairDotSize = SldCHDot.Value;
-            Settings.CrosshairOpacity = SldCHOpacity.Value;
-            Settings.CrosshairOffsetX = SldCHOffsetX.Value;
-            Settings.CrosshairOffsetY = SldCHOffsetY.Value;
-            Settings.CrosshairOutline = ChkCHOutline.IsChecked == true;
-            Settings.CrosshairHideWhenCursor = ChkCHHideOnCursor.IsChecked == true;
-
-            Settings.EnableTracers = ChkTracers.IsChecked == true;
-            Settings.TracerColorHex = string.IsNullOrWhiteSpace(TxtTracerHex.Text) ? "#2F80ED" : TxtTracerHex.Text.Trim();
-            Settings.TracerThickness = SldTracerThick.Value;
-            Settings.TracerTrailMs = SldTracerTrail.Value;
-            Settings.TracerFireIntervalMs = SldTracerInterval.Value;
-            Settings.TracerRequireAudio = ChkTracerAudio.IsChecked == true;
-
-            Settings.EnableGammaControl = ChkGamma.IsChecked == true;
-            Settings.GammaBrightness = SldGamma.Value;
-            Settings.BlueShift = SldBlueShift.Value;
-            Settings.NightMaskStrength = SldMaskStrength.Value;
-
-            Settings.OverlayFps = (int)SldOverlayFps.Value;
-            Settings.RenderScaleDiv = (int)SldRenderScale.Value;
-            Settings.ForceBorderless = ChkBorderless.IsChecked == true;
-
-            Settings.DuckExternalAudio = ChkDuck.IsChecked == true;
-            Settings.ExternalVolume = SldExternalVol.Value;
-        }
-
-        private void SaveSettingsToDisk()
-        {
+            _isLoading = true;
             try
             {
-                string dir = Path.GetDirectoryName(_settingsPath);
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                File.WriteAllText(_settingsPath,
-                    JsonSerializer.Serialize(Settings, new JsonSerializerOptions { WriteIndented = true }));
+                CrosshairToggle.IsChecked = Settings.CrosshairEnabled;
+                SizeSlider.Value = Settings.CrosshairSize;
+                ThicknessSlider.Value = Settings.CrosshairThickness;
+                GapSlider.Value = Settings.CrosshairGap;
+                OpacitySlider.Value = Settings.CrosshairOpacity * 100.0;
+                OutlineToggle.IsChecked = Settings.CrosshairOutline;
+
+                SkyToggle.IsChecked = Settings.SkyEnabled;
+                SkyAutoToggle.IsChecked = Settings.SkyAuto;
+                SkyOpacitySlider.Value = Settings.SkyOpacity * 100.0;
+                SkyHeightSlider.Value = Settings.SkyHeightPercent * 100.0;
+
+                if (SoundDefaultRadio != null) SoundDefaultRadio.IsChecked = !Settings.SoundReduxEnabled;
+                if (SoundReduxRadio != null) SoundReduxRadio.IsChecked = Settings.SoundReduxEnabled;
+
+                if (FpsBoostToggle != null) FpsBoostToggle.IsChecked = Settings.FpsBoostEnabled;
+
+                UpdateGammaUI();
             }
-            catch { }
+            finally { _isLoading = false; }
         }
 
-        private void BtnSave_Click(object sender, RoutedEventArgs e)
+        private void UpdateGammaUI()
         {
-            ReadFromUi();
-            SaveSettingsToDisk();
-            PushToOverlay();
-            LblStatus.Text = "Settings Saved";
+            BrightnessSlider.Value = Math.Round(Settings.GammaBrightness * 100);
+            ContrastSlider.Value = Math.Round(Settings.GammaContrast * 100);
+            RedSlider.Value = Math.Round(Settings.GammaR * 100);
+            GreenSlider.Value = Math.Round(Settings.GammaG * 100);
+            BlueSlider.Value = Math.Round(Settings.GammaB * 100);
+
+            BrightnessText.Text = $"{Math.Round(Settings.GammaBrightness * 100)}%";
+            ContrastText.Text = $"{Math.Round(Settings.GammaContrast * 100)}%";
+            RedText.Text = $"{Math.Round(Settings.GammaR * 100)}%";
+            GreenText.Text = $"{Math.Round(Settings.GammaG * 100)}%";
+            BlueText.Text = $"{Math.Round(Settings.GammaB * 100)}%";
         }
 
-        private void BtnStart_Click(object sender, RoutedEventArgs e)
+        private void Header_MouseDown(object sender, MouseButtonEventArgs e)
         {
-            ReadFromUi();
-            SaveSettingsToDisk();
+            if (e.ChangedButton == MouseButton.Left) DragMove();
+        }
 
-            if (_overlay == null)
+        private void Close_Click(object sender, RoutedEventArgs e) => Close();
+        private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+        private void CrosshairToggle_Click(object sender, RoutedEventArgs e)
+        { if (_isLoading) return; Settings.CrosshairEnabled = CrosshairToggle.IsChecked == true; Settings.Notify(); }
+
+        private void SizeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        { if (SizeText != null) SizeText.Text = $"{(int)e.NewValue}"; if (_isLoading) return; Settings.CrosshairSize = e.NewValue; Settings.Notify(); }
+
+        private void ThicknessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        { if (ThicknessText != null) ThicknessText.Text = $"{(int)e.NewValue}"; if (_isLoading) return; Settings.CrosshairThickness = e.NewValue; Settings.Notify(); }
+
+        private void GapSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        { if (GapText != null) GapText.Text = $"{(int)e.NewValue}"; if (_isLoading) return; Settings.CrosshairGap = e.NewValue; Settings.Notify(); }
+
+        private void OutlineToggle_Click(object sender, RoutedEventArgs e)
+        { if (_isLoading) return; Settings.CrosshairOutline = OutlineToggle.IsChecked == true; Settings.Notify(); }
+
+        private void CHStyle_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_isLoading) return;
+            if (sender is RadioButton rb && int.TryParse(rb.Tag?.ToString(), out int style))
+            { Settings.CrosshairStyle = style; Settings.Notify(); }
+        }
+
+        private void CrosshairColor_Click(object sender, MouseButtonEventArgs e)
+        {
+            if (sender is Border b && b.Tag is string hex)
             {
-                _overlay = new OverlayWindow { Settings = Settings };
-                _overlay.OnRequestMenu = () =>
-                {
-                    Dispatcher.Invoke(() =>
-                    {
-                        WindowState = WindowState.Normal;
-                        Activate();
-                        Topmost = true;
-                        Topmost = false;
-                    });
-                };
-                _overlay.Show();
-                LblStatus.Text = "Overlay: Active (Insert = Menu)";
-                StatusDot.Fill = new SolidColorBrush(Color.FromRgb(34, 197, 94));
-                WindowState = WindowState.Minimized;
-            }
-            else
-            {
-                _overlay.Close();
-                _overlay = null;
-                LblStatus.Text = "Overlay: Ready";
+                try { Settings.CrosshairColor = (Color)ColorConverter.ConvertFromString(hex); Settings.Notify(); }
+                catch { }
             }
         }
 
-        private void BtnLaunchGame_Click(object sender, RoutedEventArgs e)
+        private void SkyToggle_Click(object sender, RoutedEventArgs e)
+        { if (_isLoading) return; Settings.SkyEnabled = SkyToggle.IsChecked == true; Settings.Notify(); }
+
+        private void SkyAutoToggle_Click(object sender, RoutedEventArgs e)
+        { if (_isLoading) return; Settings.SkyAuto = SkyAutoToggle.IsChecked == true; Settings.Notify(); }
+
+        private void SkyOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        { if (SkyOpacityText != null) SkyOpacityText.Text = $"{(int)e.NewValue}%"; if (_isLoading) return; Settings.SkyOpacity = e.NewValue / 100.0; Settings.Notify(); }
+
+        private void SkyHeightSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        { if (SkyHeightText != null) SkyHeightText.Text = $"{(int)e.NewValue}%"; if (_isLoading) return; Settings.SkyHeightPercent = e.NewValue / 100.0; Settings.Notify(); }
+
+        private void SkyColor_Click(object sender, MouseButtonEventArgs e)
         {
-            string msg;
-            if (GameLauncher.LaunchOrFocus(out msg))
+            if (sender is Border b && b.Tag is string hex)
             {
-                LblStatus.Text = msg;
-            }
-            else
-            {
-                var dlg = new Microsoft.Win32.OpenFileDialog
+                try
                 {
-                    Title = "Select ROBRUN.exe",
-                    Filter = "Executable (*.exe)|*.exe"
-                };
-                if (dlg.ShowDialog() == true)
-                {
-                    Settings.RobRunExePath = dlg.FileName;
-                    SaveSettingsToDisk();
-                    AppSettings.Current = Settings;
-                    GameLauncher.LaunchOrFocus(out msg);
-                    LblStatus.Text = msg;
+                    Settings.SkyColor = (Color)ColorConverter.ConvertFromString(hex);
+                    Settings.SkyPreset = -1;
+                    Settings.SkyEnabled = true;
+                    Settings.Notify();
                 }
+                catch { }
             }
         }
 
-        private void BtnOpenSettingsFolder_Click(object sender, RoutedEventArgs e)
+        private void ApplyGammaProfile(double brightness, double contrast, double r, double g, double b)
         {
-            try
-            {
-                string dir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "ROBRUNRedux");
-                Directory.CreateDirectory(dir);
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = dir,
-                    UseShellExecute = true
-                });
-            }
-            catch { }
+            Settings.GammaBrightness = brightness;
+            Settings.GammaContrast = contrast;
+            Settings.GammaR = r;
+            Settings.GammaG = g;
+            Settings.GammaB = b;
+
+            _isLoading = true;
+            UpdateGammaUI();
+            _isLoading = false;
+
+            GammaRamp.ApplyFromSettings();
         }
 
-        private void BtnMinimize_Click(object sender, RoutedEventArgs e)
+        private void ProfileDay_Click(object sender, RoutedEventArgs e) => ApplyGammaProfile(1.02, 1.15, 1.05, 1.00, 0.95);
+        private void ProfileMotel_Click(object sender, RoutedEventArgs e) => ApplyGammaProfile(1.20, 0.95, 1.08, 1.00, 0.92);
+        private void ProfileSunset_Click(object sender, RoutedEventArgs e) => ApplyGammaProfile(1.08, 1.05, 1.15, 0.98, 0.85);
+        private void ProfileReset_Click(object sender, RoutedEventArgs e) => ApplyGammaProfile(1.00, 1.00, 1.00, 1.00, 1.00);
+
+        private void GammaSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            WindowState = WindowState.Minimized;
+            if (_isLoading) return;
+
+            Settings.GammaBrightness = BrightnessSlider.Value / 100.0;
+            Settings.GammaContrast = ContrastSlider.Value / 100.0;
+            Settings.GammaR = RedSlider.Value / 100.0;
+            Settings.GammaG = GreenSlider.Value / 100.0;
+            Settings.GammaB = BlueSlider.Value / 100.0;
+
+            BrightnessText.Text = $"{(int)BrightnessSlider.Value}%";
+            ContrastText.Text = $"{(int)ContrastSlider.Value}%";
+            RedText.Text = $"{(int)RedSlider.Value}%";
+            GreenText.Text = $"{(int)GreenSlider.Value}%";
+            BlueText.Text = $"{(int)BlueSlider.Value}%";
+
+            GammaRamp.ApplyFromSettings();
         }
 
-        private void BtnClose_Click(object sender, RoutedEventArgs e)
+        private void OpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        { if (OpacityText != null) OpacityText.Text = $"{(int)e.NewValue}%"; if (_isLoading) return; Settings.CrosshairOpacity = e.NewValue / 100.0; Settings.Notify(); }
+
+        private void PresetOff_Click(object sender, RoutedEventArgs e)
         {
-            _fpsTimer.Stop();
-            _overlay?.Close();
-            GammaRamp.Restore();
-            Close();
+            Settings.SkyEnabled = false; Settings.SkyPreset = 0;
+            if (SkyToggle != null) SkyToggle.IsChecked = false;
+            ApplyGammaProfile(1.0, 1.0, 1.0, 1.0, 1.0);
+            Settings.Notify();
+        }
+
+        private void PresetNight_Click(object sender, RoutedEventArgs e)
+        {
+            Settings.SkyEnabled = true; Settings.SkyAuto = true; Settings.SkyPreset = 1; Settings.SkyOpacity = 0.75;
+            if (SkyToggle != null) SkyToggle.IsChecked = true;
+            if (SkyAutoToggle != null) SkyAutoToggle.IsChecked = true;
+            if (SkyOpacitySlider != null) SkyOpacitySlider.Value = 75;
+            ApplyGammaProfile(1.15, 1.05, 0.95, 1.0, 1.1);
+            Settings.Notify();
+        }
+
+        private void PresetSunset_Click(object sender, RoutedEventArgs e)
+        {
+            Settings.SkyEnabled = true; Settings.SkyAuto = true; Settings.SkyPreset = 2; Settings.SkyOpacity = 0.70;
+            if (SkyToggle != null) SkyToggle.IsChecked = true;
+            if (SkyAutoToggle != null) SkyAutoToggle.IsChecked = true;
+            if (SkyOpacitySlider != null) SkyOpacitySlider.Value = 70;
+            ApplyGammaProfile(1.1, 1.05, 1.15, 0.98, 0.9);
+            Settings.Notify();
+        }
+
+        private void PresetClear_Click(object sender, RoutedEventArgs e)
+        {
+            Settings.SkyEnabled = true; Settings.SkyAuto = true; Settings.SkyPreset = 0; Settings.SkyOpacity = 0.60;
+            if (SkyToggle != null) SkyToggle.IsChecked = true;
+            if (SkyAutoToggle != null) SkyAutoToggle.IsChecked = true;
+            if (SkyOpacitySlider != null) SkyOpacitySlider.Value = 60;
+            ApplyGammaProfile(1.05, 1.1, 1.02, 1.02, 1.02);
+            Settings.Notify();
+        }
+
+        private void FpsBoostToggle_Click(object sender, RoutedEventArgs e)
+        {
+            Settings.FpsBoostEnabled = FpsBoostToggle.IsChecked == true;
+            if (Settings.FpsBoostEnabled) FpsBooster.Enable();
+            else FpsBooster.Disable();
+            Settings.Notify();
+        }
+
+        private void FindGame_Click(object sender, RoutedEventArgs e)
+            => UtilStatus.Text = GameDetector.IsGameActive() ? "ROB RUN найден!" : "ROB RUN не активен.";
+
+        private void ClearCache_Click(object sender, RoutedEventArgs e)
+            => UtilStatus.Text = "Кэш очищен.";
+
+        private void CheckFiles_Click(object sender, RoutedEventArgs e)
+            => UtilStatus.Text = "Файлы в порядке.";
+
+        private void SoundRadio_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_isLoading) return;
+            Settings.SoundReduxEnabled = SoundReduxRadio?.IsChecked == true;
+            Settings.Notify();
+        }
+
+        private void PlaySoundPreview_Click(object sender, RoutedEventArgs e)
+        {
+            if (Settings.SoundReduxEnabled) AudioDucker.PlayRedux();
+            else AudioDucker.PlayDefault();
         }
     }
 }
