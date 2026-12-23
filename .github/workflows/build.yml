@@ -57,7 +57,10 @@ jobs:
           $exe = Get-ChildItem -Path ".\publish\*.exe" | Select-Object -First 1
           if ($exe) {
             Start-Process -FilePath $exe.FullName
-            Start-Sleep -Seconds 3
+            Start-Sleep -Seconds 6
+            Add-Type -AssemblyName System.Windows.Forms
+            [System.Windows.Forms.SendKeys]::SendWait("{INSERT}")
+            Start-Sleep -Seconds 1
           }
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
