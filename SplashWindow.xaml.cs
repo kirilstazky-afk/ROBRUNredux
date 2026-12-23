@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using ShapePath = System.Windows.Shapes.Path;
 
 namespace ROBRUNRedux
@@ -28,6 +29,9 @@ namespace ROBRUNRedux
         private const double ImpactScreenY = 320.0;
 
         private readonly Stopwatch _sw = new Stopwatch();
+        private DispatcherTimer _timer;
+        private DropShadowEffect _logoGlow;
+
         private bool _running;
         private bool _completed;
         private bool _impactDone;
@@ -50,6 +54,15 @@ namespace ROBRUNRedux
         {
             InitializeComponent();
 
+            _logoGlow = new DropShadowEffect
+            {
+                Color = Color.FromRgb(255, 26, 26),
+                BlurRadius = 38,
+                ShadowDepth = 0,
+                Opacity = 0.75
+            };
+            LogoImage.Effect = _logoGlow;
+
             LoadAssets();
             BuildMuzzleSchedule();
 
@@ -62,22 +75,56 @@ namespace ROBRUNRedux
             _running = true;
             _sw.Restart();
 
-            try { CompositionTarget.Rendering += OnRendering; } catch { }
-
             PlayIntroAudio();
-            ApplyFrame(0.0);
+            SafeApplyFrame(0.0);
+
+            _timer = new DispatcherTimer(DispatcherPriority.Render)
+            {
+                Interval = TimeSpan.FromMilliseconds(16)
+            };
+            _timer.Tick += OnTick;
+            _timer.Start();
         }
 
         private void OnClosed(object sender, EventArgs e)
         {
             _running = false;
 
-            try { CompositionTarget.Rendering -= OnRendering; } catch { }
+            try { _timer?.Stop(); } catch { }
             try { _mediaPlayer?.Stop(); _mediaPlayer?.Close(); } catch { }
+        }
+
+        private void OnTick(object sender, EventArgs e)
+        {
+            if (!_running || _completed) return;
+
+            double t = _sw.Elapsed.TotalSeconds;
+
+            if (t >= Duration)
+            {
+                SafeApplyFrame(Duration);
+                CompleteSplash();
+                return;
+            }
+
+            SafeApplyFrame(t);
+        }
+
+        private void SafeApplyFrame(double t)
+        {
+            try
+            {
+                ApplyFrame(t);
+            }
+            catch
+            {
+                // Любая ошибка кадра не должна ронять приложение
+            }
         }
 
         private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            if (_sw.Elapsed.TotalSeconds < 0.4) return;
             CompleteSplash();
         }
 
@@ -87,11 +134,11 @@ namespace ROBRUNRedux
             _completed = true;
             _running = false;
 
-            try { CompositionTarget.Rendering -= OnRendering; } catch { }
+            try { _timer?.Stop(); } catch { }
             try { _mediaPlayer?.Stop(); } catch { }
 
-            Completed?.Invoke(this, EventArgs.Empty);
-            Close();
+            try { Completed?.Invoke(this, EventArgs.Empty); } catch { }
+            try { Close(); } catch { }
         }
 
         // ================= ЗАГРУЗКА РЕСУРСОВ =================
@@ -268,23 +315,6 @@ namespace ROBRUNRedux
             _muzzleEvents = list.ToArray();
         }
 
-        // ================= ЦИКЛ 60 FPS =================
-        private void OnRendering(object sender, EventArgs e)
-        {
-            if (!_running || _completed) return;
-
-            double t = _sw.Elapsed.TotalSeconds;
-
-            if (t >= Duration)
-            {
-                ApplyFrame(Duration);
-                CompleteSplash();
-                return;
-            }
-
-            ApplyFrame(t);
-        }
-
         private void ApplyFrame(double t)
         {
             double camScale, camTx, camTy, camRot;
@@ -413,8 +443,8 @@ namespace ROBRUNRedux
                 LogoTranslate.Y = yStart + (yEnd - yStart) * easeIn;
                 LogoRotate.Angle = (1.0 - u) * -4.0;
 
-                LogoGlow.BlurRadius = 38;
-                LogoGlow.Opacity = 0.75;
+                _logoGlow.BlurRadius = 38;
+                _logoGlow.Opacity = 0.75;
             }
             else
             {
@@ -430,8 +460,8 @@ namespace ROBRUNRedux
                 LogoImage.Opacity = 1.0;
 
                 double glowPulse = 0.5 + 0.5 * Math.Sin(dt * 6.8);
-                LogoGlow.BlurRadius = 26 + 26 * glowPulse;
-                LogoGlow.Opacity = 0.55 + 0.45 * glowPulse;
+                _logoGlow.BlurRadius = 26 + 26 * glowPulse;
+                _logoGlow.Opacity = 0.55 + 0.45 * glowPulse;
             }
 
             if (t >= 4.5 && !_impactDone)
