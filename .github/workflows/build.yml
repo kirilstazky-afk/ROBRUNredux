@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main, master ]
   pull_request:
-  workflow_dispatch:
+    workflow_dispatch:
 
 jobs:
   build:
@@ -50,3 +50,26 @@ jobs:
           name: ROBRUNRedux-win-x64
           path: publish
           if-no-files-found: error
+
+      - name: Run and take screenshot
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path ".\publish\*.exe" | Select-Object -First 1
+          if ($exe) {
+            Start-Process -FilePath $exe.FullName
+            Start-Sleep -Seconds 3
+          }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          $graphics = [System.Drawing.Graphics]::FromImage($bmp)
+          $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $bmp.Save("preview.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          if ($exe) { Stop-Process -Name $exe.BaseName -Force -ErrorAction SilentlyContinue }
+
+      - name: Upload screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-screenshot
+          path: preview.png
