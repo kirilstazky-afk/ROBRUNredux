@@ -51,28 +51,24 @@ jobs:
           path: publish
           if-no-files-found: error
 
-      - name: Run and take screenshot
+      - name: Record screen video
         shell: pwsh
         run: |
           $exe = Get-ChildItem -Path ".\publish\*.exe" | Select-Object -First 1
+          $ffmpeg = Start-Process -FilePath "ffmpeg" -ArgumentList "-y -f gdigrab -framerate 30 -t 10 -i desktop -c:v libx264 -pix_fmt yuv420p preview.mp4" -PassThru -NoNewWindow
+          Start-Sleep -Seconds 1
           if ($exe) {
             Start-Process -FilePath $exe.FullName
             Start-Sleep -Seconds 6
             Add-Type -AssemblyName System.Windows.Forms
             [System.Windows.Forms.SendKeys]::SendWait("{INSERT}")
-            Start-Sleep -Seconds 1
           }
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-          $graphics = [System.Drawing.Graphics]::FromImage($bmp)
-          $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-          $bmp.Save("preview.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          $ffmpeg.WaitForExit()
           if ($exe) { Stop-Process -Name $exe.BaseName -Force -ErrorAction SilentlyContinue }
 
-      - name: Upload screenshot
+      - name: Upload video
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: preview-screenshot
-          path: preview.png
+          name: preview-video
+          path: preview.mp4
