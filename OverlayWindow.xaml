@@ -4,18 +4,42 @@
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
-        Topmost="True"
         ShowInTaskbar="False"
+        Topmost="True"
         ResizeMode="NoResize"
+        WindowState="Maximized"
         IsHitTestVisible="False"
         Focusable="False">
-    <Grid>
-        <Rectangle x:Name="NightTint" Visibility="Collapsed" Fill="#00000000"/>
-        <Image x:Name="OverlayImage"
+
+    <Grid x:Name="RootGrid"
+          Background="Transparent"
+          ClipToBounds="True"
+          IsHitTestVisible="False">
+
+        <!-- Слой неба (мягкое растяжение HighQuality, без квадратов) -->
+        <Image x:Name="SkyImage"
                Stretch="Fill"
-               RenderOptions.BitmapScalingMode="Linear"
-               SnapsToDevicePixels="False"/>
-        <Canvas x:Name="TracerCanvas" IsHitTestVisible="False"/>
-        <Canvas x:Name="CrosshairCanvas" IsHitTestVisible="False"/>
+               HorizontalAlignment="Stretch"
+               VerticalAlignment="Stretch"
+               IsHitTestVisible="False"
+               RenderOptions.BitmapScalingMode="HighQuality">
+            <Image.Effect>
+                <BlurEffect Radius="1.4" RenderingBias="Quality"/>
+            </Image.Effect>
+        </Image>
+
+        <!-- Трассеры пуль -->
+        <Canvas x:Name="TracerCanvas"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                Background="Transparent"
+                IsHitTestVisible="False"/>
+
+        <!-- Прицел -->
+        <Canvas x:Name="CrosshairCanvas"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                Background="Transparent"
+                IsHitTestVisible="False"/>
     </Grid>
 </Window>
