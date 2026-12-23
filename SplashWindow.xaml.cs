@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;              // Canvas, Image, etc.
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using Path = System.Windows.Shapes.Path;    // убирает конфликт с System.IO.Path
 
 namespace ROBRUNRedux
 {
@@ -20,11 +22,8 @@ namespace ROBRUNRedux
         private const string BgFileName = "IMG_57c705b0-6be7-4711-ab6e-d75dd5ee70fc.jpg";
         private const string AudioFileName = "splash_intro.mp3";
 
-        // Точка удара в мировых координатах 1280x720 (крыша ангара справа-сверху)
         private const double RoofX = 770.0;
         private const double RoofY = 205.0;
-
-        // Куда крыша приходит на экране после подлёта камеры
         private const double ImpactScreenX = 640.0;
         private const double ImpactScreenY = 320.0;
 
@@ -63,11 +62,7 @@ namespace ROBRUNRedux
             _running = true;
             _sw.Restart();
 
-            try
-            {
-                CompositionTarget.Rendering += OnRendering;
-            }
-            catch { }
+            try { CompositionTarget.Rendering += OnRendering; } catch { }
 
             PlayIntroAudio();
             ApplyFrame(0.0);
@@ -77,18 +72,8 @@ namespace ROBRUNRedux
         {
             _running = false;
 
-            try
-            {
-                CompositionTarget.Rendering -= OnRendering;
-            }
-            catch { }
-
-            try
-            {
-                _mediaPlayer?.Stop();
-                _mediaPlayer?.Close();
-            }
-            catch { }
+            try { CompositionTarget.Rendering -= OnRendering; } catch { }
+            try { _mediaPlayer?.Stop(); _mediaPlayer?.Close(); } catch { }
         }
 
         private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -113,16 +98,10 @@ namespace ROBRUNRedux
         private void LoadAssets()
         {
             BitmapSource bg = LoadBitmap(BgFileName);
-            if (bg != null)
-            {
-                BgImage.Source = bg;
-            }
+            if (bg != null) BgImage.Source = bg;
 
             BitmapSource logo = LoadBitmap(LogoFileName);
-            if (logo != null)
-            {
-                LogoImage.Source = RemoveBlackBackground(logo);
-            }
+            if (logo != null) LogoImage.Source = RemoveBlackBackground(logo);
         }
 
         private static string FindFile(string fileName)
@@ -179,7 +158,6 @@ namespace ROBRUNRedux
             }
         }
 
-        // Программное удаление чёрного фона у логотипа с сохранением красных подтёков/свечения
         private static BitmapSource RemoveBlackBackground(BitmapSource source)
         {
             try
@@ -210,7 +188,6 @@ namespace ROBRUNRedux
                     {
                         alpha = (byte)((maxRgb - 16) * 255 / (64 - 16));
 
-                        // Сохраняем тёмно-красное свечение/капли
                         if (r > 24 && r > g * 1.45 && r > b * 1.45)
                         {
                             int boost = (int)(alpha * 1.45);
@@ -247,37 +224,28 @@ namespace ROBRUNRedux
                 _mediaPlayer = new MediaPlayer();
 
                 if (path != null)
-                {
                     _mediaPlayer.Open(new Uri(path, UriKind.Absolute));
-                }
                 else
-                {
                     _mediaPlayer.Open(new Uri("pack://application:,,,/" + AudioFileName, UriKind.Absolute));
-                }
 
                 _mediaPlayer.Volume = 1.0;
                 _mediaPlayer.Play();
             }
-            catch
-            {
-                // Нет файла или плеер не поддерживает — сплэш работает без звука
-            }
+            catch { }
         }
 
         private void BuildMuzzleSchedule()
         {
-            // Позиции стволов в мировой сцене 1280x720 по кадру перестрелки у ангара
             double[][] muzzles =
             {
-                new double[] { 575, 325, 155, -8 },   // бегущий в центре-слева
-                new double[] { 855, 470, 125, 176 },  // стрелок у красной машины
-                new double[] { 235, 495, 115, 4 },    // стрелок у синей машины
-                new double[] { 640, 545, 95, 0 },     // стрелок у ворот ангара
-                new double[] { 720, 535, 95, 8 }      // второй у ворот
+                new double[] { 575, 325, 155, -8 },
+                new double[] { 855, 470, 125, 176 },
+                new double[] { 235, 495, 115, 4 },
+                new double[] { 640, 545, 95, 0 },
+                new double[] { 720, 535, 95, 8 }
             };
 
             var list = new List<MuzzleEvent>();
-
             double t = 0.06;
             int idx = 0;
 
@@ -319,7 +287,6 @@ namespace ROBRUNRedux
 
         private void ApplyFrame(double t)
         {
-            // 1. КАМЕРА + ТРЯСКА
             double camScale, camTx, camTy, camRot;
             double shakeX = 0, shakeY = 0, shakeRot = 0;
 
@@ -327,7 +294,6 @@ namespace ROBRUNRedux
 
             if (t < 2.5)
             {
-                // 0.0–2.5: жёсткая перестрелка, напряжённая тряска камеры
                 double u = t;
 
                 camScale = baseScale + 0.015 * Math.Sin(u * 3.1);
@@ -341,7 +307,6 @@ namespace ROBRUNRedux
             }
             else if (t < 4.2)
             {
-                // 2.5–4.2: стремительный взлёт камеры вверх к крыше (+35% зум, сдвиг фона вниз)
                 double u = (t - 2.5) / (4.2 - 2.5);
                 double ease = u * u * (3.0 - 2.0 * u);
                 double accel = Math.Pow(u, 1.35);
@@ -361,7 +326,6 @@ namespace ROBRUNRedux
             }
             else
             {
-                // 4.2–7.0: фиксация на крыше ангара + ударная тряска с 4.5s
                 double endScale = baseScale * 1.35;
                 camScale = endScale;
 
@@ -390,7 +354,6 @@ namespace ROBRUNRedux
             ShakeTranslate.Y = shakeY;
             ShakeRotate.Angle = shakeRot;
 
-            // 2. ВСПЫШКИ ВЫСТРЕЛОВ (0.0–2.5s)
             MuzzleCanvas.Children.Clear();
             double fullFlash = 0.0;
 
@@ -412,27 +375,21 @@ namespace ROBRUNRedux
 
             MuzzleFullFlash.Opacity = fullFlash;
 
-            // 3. ЗАТЕМНЕНИЕ / КОНТРАСТ НА 2.5–4.2s
             if (t < 2.5)
-            {
                 DarkOverlay.Opacity = 0.0;
-            }
             else if (t < 4.2)
             {
                 double u = (t - 2.5) / (4.2 - 2.5);
                 DarkOverlay.Opacity = 0.45 * u;
             }
             else if (t < 4.5)
-            {
                 DarkOverlay.Opacity = 0.45;
-            }
             else
             {
                 double dt = t - 4.5;
                 DarkOverlay.Opacity = 0.45 + 0.15 * Math.Min(1.0, dt * 2.0);
             }
 
-            // 4. ЛОГОТИП: ВБИВАНИЕ (4.2–4.5) И ПУЛЬСАЦИЯ (4.5–7.0)
             if (t < 4.2)
             {
                 LogoImage.Opacity = 0;
@@ -452,7 +409,7 @@ namespace ROBRUNRedux
                 LogoScale.ScaleY = scale;
 
                 double yStart = -240.0;
-                double yEnd = 0.0; // уже выровнен по ImpactScreenY (Canvas.Top=105 + 215 = 320)
+                double yEnd = 0.0;
                 LogoTranslate.Y = yStart + (yEnd - yStart) * easeIn;
                 LogoRotate.Angle = (1.0 - u) * -4.0;
 
@@ -477,22 +434,18 @@ namespace ROBRUNRedux
                 LogoGlow.Opacity = 0.55 + 0.45 * glowPulse;
             }
 
-            // 5. ТРЕЩИНЫ НА КРЫШЕ (с 4.5s)
             if (t >= 4.5 && !_impactDone)
             {
                 _impactDone = true;
                 DrawRoofCracks();
             }
 
-            // Пульсация свечения трещин
             if (t >= 4.5)
             {
                 double dt = t - 4.5;
-                double p = 0.82 + 0.18 * Math.Sin(dt * 6.8);
-                CracksCanvas.Opacity = p;
+                CracksCanvas.Opacity = 0.82 + 0.18 * Math.Sin(dt * 6.8);
             }
 
-            // 6. КРАСНО-БЕЛАЯ УДАРНАЯ ВСПЫШКА НА 4.5s
             if (t >= 4.5 && t < 4.85)
             {
                 double dt = t - 4.5;
@@ -504,7 +457,6 @@ namespace ROBRUNRedux
                 ImpactFlash.Opacity = 0;
             }
 
-            // 7. HUD ЗАГРУЗКИ (4.6–7.0)
             if (t < 4.5)
             {
                 LoadingHud.Opacity = 0;
@@ -523,40 +475,28 @@ namespace ROBRUNRedux
                 int pct = (int)Math.Round(prog * 100.0);
                 PercentText.Text = $"{pct}%";
 
-                if (pct < 30)
-                    StatusText.Text = "ИНИЦИАЛИЗАЦИЯ СИСТЕМЫ...";
-                else if (pct < 65)
-                    StatusText.Text = "СИНХРОНИЗАЦИЯ ОВЕРЛЕЯ...";
-                else if (pct < 94)
-                    StatusText.Text = "КАЛИБРОВКА ПРОФИЛЕЙ...";
-                else
-                    StatusText.Text = "ГОТОВО К ЗАПУСКУ";
+                if (pct < 30) StatusText.Text = "ИНИЦИАЛИЗАЦИЯ СИСТЕМЫ...";
+                else if (pct < 65) StatusText.Text = "СИНХРОНИЗАЦИЯ ОВЕРЛЕЯ...";
+                else if (pct < 94) StatusText.Text = "КАЛИБРОВКА ПРОФИЛЕЙ...";
+                else StatusText.Text = "ГОТОВО К ЗАПУСКУ";
             }
 
-            // 8. FADE-OUT ЗВУКА 5.5–7.0s
             try
             {
                 if (_mediaPlayer != null)
                 {
-                    if (t < 5.5)
-                    {
-                        _mediaPlayer.Volume = 1.0;
-                    }
+                    if (t < 5.5) _mediaPlayer.Volume = 1.0;
                     else if (t < 7.0)
                     {
                         double v = 1.0 - (t - 5.5) / 1.5;
                         _mediaPlayer.Volume = Math.Clamp(v, 0.0, 1.0);
                     }
-                    else
-                    {
-                        _mediaPlayer.Volume = 0.0;
-                    }
+                    else _mediaPlayer.Volume = 0.0;
                 }
             }
             catch { }
         }
 
-        // ================= ВСПЫШКИ ВЫСТРЕЛОВ =================
         private void DrawMuzzleFlash(double x, double y, double size, double angleDeg, double life)
         {
             var container = new Canvas();
@@ -569,6 +509,7 @@ namespace ROBRUNRedux
                 Height = size * 0.65,
                 Opacity = Math.Clamp(life * 1.2, 0, 1)
             };
+
             var coreBrush = new RadialGradientBrush
             {
                 GradientOrigin = new Point(0.35, 0.5),
@@ -604,23 +545,23 @@ namespace ROBRUNRedux
             MuzzleCanvas.Children.Add(container);
         }
 
-        // ================= ПРОЦЕДУРНЫЕ ТРЕЩИНЫ НА КРЫШЕ =================
         private void DrawRoofCracks()
         {
             CracksCanvas.Children.Clear();
 
-            // Тёмная вмятина/разлом под логотипом
             var crater = new Ellipse
             {
                 Width = 480,
                 Height = 310,
                 Opacity = 0.88
             };
+
             var craterBrush = new RadialGradientBrush();
             craterBrush.GradientStops.Add(new GradientStop(Color.FromArgb(235, 8, 0, 0), 0));
             craterBrush.GradientStops.Add(new GradientStop(Color.FromArgb(175, 28, 0, 0), 0.45));
             craterBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, 0, 0, 0), 1));
             crater.Fill = craterBrush;
+
             Canvas.SetLeft(crater, RoofX - 240);
             Canvas.SetTop(crater, RoofY - 155);
             CracksCanvas.Children.Add(crater);
@@ -639,7 +580,6 @@ namespace ROBRUNRedux
                 Point p1 = new Point(
                     RoofX + Math.Cos(angle + (_rng.NextDouble() - 0.5) * 0.35) * len * 0.55,
                     RoofY + Math.Sin(angle + (_rng.NextDouble() - 0.5) * 0.35) * len * 0.36);
-
                 Point p2 = new Point(
                     RoofX + Math.Cos(angle + (_rng.NextDouble() - 0.5) * 0.5) * len,
                     RoofY + Math.Sin(angle + (_rng.NextDouble() - 0.5) * 0.5) * len * 0.68);
@@ -660,7 +600,6 @@ namespace ROBRUNRedux
                     Point sm = new Point(
                         mid.X + Math.Cos(subAngle) * subLen * 0.5,
                         mid.Y + Math.Sin(subAngle) * subLen * 0.35);
-
                     Point se = new Point(
                         mid.X + Math.Cos(subAngle + (_rng.NextDouble() - 0.5) * 0.4) * subLen,
                         mid.Y + Math.Sin(subAngle + (_rng.NextDouble() - 0.5) * 0.4) * subLen * 0.65);
