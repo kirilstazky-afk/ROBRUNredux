@@ -56,11 +56,11 @@ jobs:
         run: |
           $ffmpegPath = python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
           $exe = Get-ChildItem -Path ".\publish\*.exe" | Select-Object -First 1
-          $ffmpeg = Start-Process -FilePath $ffmpegPath -ArgumentList "-y -f gdigrab -framerate 30 -t 10 -i desktop -c:v libx264 -pix_fmt yuv420p preview.mp4" -PassThru -NoNewWindow
+          $ffmpeg = Start-Process -FilePath $ffmpegPath -ArgumentList "-y -f gdigrab -framerate 30 -t 16 -i desktop -c:v libx264 -pix_fmt yuv420p preview.mp4" -PassThru -NoNewWindow
           Start-Sleep -Seconds 1
           if ($exe) {
             Start-Process -FilePath $exe.FullName
-            Start-Sleep -Seconds 6
+            Start-Sleep -Seconds 10
             Add-Type -AssemblyName System.Windows.Forms
             [System.Windows.Forms.SendKeys]::SendWait("{INSERT}")
           }
