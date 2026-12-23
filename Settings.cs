@@ -1,55 +1,47 @@
+using System;
+using System.Windows.Media;
+
 namespace ROBRUNRedux
 {
-    public class AppSettings
+    public static class Settings
     {
-        public static AppSettings Current { get; set; } = new AppSettings();
+        public static event Action Changed;
+        public static void Notify() => Changed?.Invoke();
 
-        public int SkyPreset { get; set; } = 0;
-        public bool EnableNightSky { get; set; } = true;
-        public double SkyOpacity { get; set; } = 74.0;
-        public bool EnableNightMask { get; set; } = true;
-        public bool EnableClouds { get; set; } = true;
-        public bool EnableStars { get; set; } = true;
-        public double CloudDensity { get; set; } = 80.0;
-        public double ParallaxSpeed { get; set; } = 22.0;
-        public double StarIntensity { get; set; } = 60.0;
+        // Прицел
+        public static bool CrosshairEnabled { get; set; } = false;
+        public static int CrosshairStyle { get; set; } = 1;
+        public static double CrosshairSize { get; set; } = 12;
+        public static double CrosshairThickness { get; set; } = 2;
+        public static double CrosshairGap { get; set; } = 6;
+        public static double CrosshairOpacity { get; set; } = 1.0;
+        public static bool CrosshairOutline { get; set; } = true;
+        public static Color CrosshairColor { get; set; } = Color.FromRgb(0, 255, 100);
 
-        public bool EnableGammaControl { get; set; } = true;
-        public double GammaBrightness { get; set; } = 88.0;
-        public double BlueShift { get; set; } = 10.0;
-        public double NightMaskStrength { get; set; } = 22.0;
+        // Небо
+        public static bool SkyEnabled { get; set; } = false;
+        public static bool SkyAuto { get; set; } = true;
+        public static double SkyOpacity { get; set; } = 0.65;
+        public static double SkyHeightPercent { get; set; } = 0.45;
+        public static double SkyHeight { get; set; } = 0.45;
+        public static Color SkyColor { get; set; } = Color.FromRgb(135, 206, 235);
+        public static int SkyPreset { get; set; } = 2;
 
-        public int OverlayFps { get; set; } = 60;
-        public int RenderScaleDiv { get; set; } = 1;
-        public bool ForceBorderless { get; set; } = true;
+        // Гамма
+        public static double GammaBrightness { get; set; } = 1.0;
+        public static double GammaContrast { get; set; } = 1.0;
+        public static double GammaR { get; set; } = 1.0;
+        public static double GammaG { get; set; } = 1.0;
+        public static double GammaB { get; set; } = 1.0;
 
-        public bool DuckExternalAudio { get; set; } = false;
-        public double ExternalVolume { get; set; } = 35.0;
-
-        public double SkyMaxScreenRatio { get; set; } = 0.62;
-
-        public bool EnableTracers { get; set; } = true;
-        public string TracerColorHex { get; set; } = "#2F80ED";
-        public double TracerThickness { get; set; } = 3.0;
-        public double TracerTrailMs { get; set; } = 200.0;
-        public double TracerFireIntervalMs { get; set; } = 110.0;
-        public bool TracerRequireAudio { get; set; } = true;
-        public double TracerAudioThreshold { get; set; } = 0.10;
-
-        public bool EnableCrosshair { get; set; } = true;
-        public int CrosshairStyle { get; set; } = 0;
-        public string CrosshairColorHex { get; set; } = "#00FF66";
-        public double CrosshairSize { get; set; } = 10.0;
-        public double CrosshairThickness { get; set; } = 2.0;
-        public double CrosshairGap { get; set; } = 5.0;
-        public double CrosshairDotSize { get; set; } = 3.0;
-        public bool CrosshairOutline { get; set; } = true;
-        public double CrosshairOutlineThickness { get; set; } = 1.0;
-        public double CrosshairOpacity { get; set; } = 90.0;
-        public double CrosshairOffsetX { get; set; } = 0.0;
-        public double CrosshairOffsetY { get; set; } = 0.0;
-        public bool CrosshairHideWhenCursor { get; set; } = true;
-
-        public string RobRunExePath { get; set; } = "";
+        // Звук / буст / доп.
+        public static bool FpsBoostEnabled { get; set; } = false;
+        public static bool SoundReduxEnabled { get; set; } = false;
+        public static double SoundVolume { get; set; } = 1.0;
+        public static bool FullscreenEnabled { get; set; } = false;
+        public static bool TracersEnabled { get; set; } = false;
+        public static Color TracersColor { get; set; } = Color.FromRgb(255, 60, 60);
+        public static double TracersWidth { get; set; } = 2.0;
+        public static double TracersLength { get; set; } = 100.0;
     }
 }
