@@ -37,7 +37,6 @@ namespace ROBRUNRedux
                     TimeBeginPeriod(1);
                     _timerSet = true;
                 }
-
                 ApplyGamePriority(HIGH_PRIORITY_CLASS);
                 DisableGameDvrRegistry();
                 SetGpuPreferenceRegistry();
@@ -58,7 +57,6 @@ namespace ROBRUNRedux
                     TimeEndPeriod(1);
                     _timerSet = false;
                 }
-
                 ApplyGamePriority(NORMAL_PRIORITY_CLASS);
             }
             catch { }
