@@ -1,46 +1,45 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 
 namespace ROBRUNRedux
 {
     public static class GameLauncher
     {
-        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
-        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
-
-        public static bool LaunchOrFocus(out string message)
+        public static bool TryLaunchRobRun()
         {
             try
             {
-                foreach (var p in Process.GetProcesses())
+                // 1. Steam URI
+                Process.Start(new ProcessStartInfo
                 {
-                    if (p.ProcessName.StartsWith("ROBRUN", StringComparison.OrdinalIgnoreCase)
-                        && !p.ProcessName.Equals("ROBRUNRedux", StringComparison.OrdinalIgnoreCase)
-                        && p.MainWindowHandle != IntPtr.Zero)
+                    FileName = "steam://rungameid/4917110",
+                    UseShellExecute = true
+                });
+                return true;
+            }
+            catch { }
+
+            try
+            {
+                // 2. Попробовать найти exe в стандартных местах
+                string[] candidates =
+                {
+                    @"C:\Program Files (x86)\Steam\steamapps\common\ROB RUN\ROB_RUN.exe",
+                    @"C:\Program Files\Steam\steamapps\common\ROB RUN\ROB_RUN.exe"
+                };
+
+                foreach (var c in candidates)
+                {
+                    if (File.Exists(c))
                     {
-                        ShowWindow(p.MainWindowHandle, 9);
-                        SetForegroundWindow(p.MainWindowHandle);
-                        message = "ROB RUN уже запущен";
+                        Process.Start(new ProcessStartInfo { FileName = c, UseShellExecute = true });
                         return true;
                     }
                 }
-
-                string path = AppSettings.Current.RobRunExePath;
-                if (File.Exists(path))
-                {
-                    Process.Start(new ProcessStartInfo(path)
-                    {
-                        UseShellExecute = true,
-                        WorkingDirectory = Path.GetDirectoryName(path)
-                    });
-                    message = "ROB RUN запускается";
-                    return true;
-                }
-                message = "Выбери ROBRUN.exe";
             }
-            catch (Exception ex) { message = "Ошибка запуска: " + ex.Message; }
+            catch { }
+
             return false;
         }
     }
