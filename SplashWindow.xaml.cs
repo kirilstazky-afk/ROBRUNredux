@@ -1,206 +1,655 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
+using ShapePath = System.Windows.Shapes.Path;
 
 namespace ROBRUNRedux
 {
     public partial class SplashWindow : Window
     {
-        // имена файлов: чтобы заменить картинку или звук, загрузи файл с тем же именем
-        const string BackFile = "IMG_57c705b0-6be7-4711-ab6e-d75dd5ee70fc.jpg";
-        const string LogoFile = "file_00000000802482468db58ebf3a78cf59.png";
-        const string SoundFile = "splash_intro.mp3";
+        public event EventHandler Completed;
 
-        readonly Stopwatch _sw = new Stopwatch();
-        readonly Random _rng = new Random(7);
-        readonly Canvas _scene = new Canvas { Width = 1920, Height = 1080 };
-        readonly Canvas _cracks = new Canvas();
-        readonly ScaleTransform _zoom = new ScaleTransform(), _logoScale = new ScaleTransform(), _crackScale = new ScaleTransform(0, 0, 1300, 330);
-        readonly TranslateTransform _move = new TranslateTransform();
-        readonly Ellipse[] _shots = new Ellipse[4];
-        readonly DropShadowEffect _glow = new DropShadowEffect { Color = Colors.Red, ShadowDepth = 0, BlurRadius = 30 };
-        readonly MediaPlayer _player = new MediaPlayer();
-        Rectangle _dark, _flash, _black, _bar;
-        Image _logo;
-        Grid _loading;
-        TextBlock _status;
-        bool _done;
+        private const double Duration = 7.0;
+        private const string LogoFileName = "file_00000000802482468db58ebf3a78cf59.png";
+        private const string BgFileName = "IMG_57c705b0-6be7-4711-ab6e-d75dd5ee70fc.jpg";
+        private const string AudioFileName = "splash_intro.mp3";
+
+        private const double RoofX = 760.0;
+        private const double RoofY = 220.0;
+        private const double ImpactScreenX = 640.0;
+        private const double ImpactScreenY = 320.0;
+
+        private readonly Stopwatch _sw = new Stopwatch();
+        private DispatcherTimer _timer;
+        private DropShadowEffect _logoGlow;
+
+        private bool _running;
+        private bool _completed;
+        private bool _impactDone;
+
+        private MediaPlayer _mediaPlayer;
+        private readonly Random _rng = new Random(1337);
+
+        private struct MuzzleEvent
+        {
+            public double Time;
+            public double X;
+            public double Y;
+            public double Size;
+            public double Angle;
+        }
+
+        private MuzzleEvent[] _muzzleEvents;
 
         public SplashWindow()
         {
             InitializeComponent();
-            Build();
-            Loaded += (_, _) => { PlaySound(); _sw.Start(); CompositionTarget.Rendering += Frame; };
-            MouseLeftButtonDown += (_, _) => Finish();
+
+            _logoGlow = new DropShadowEffect
+            {
+                Color = Color.FromRgb(255, 26, 26),
+                BlurRadius = 38,
+                ShadowDepth = 0,
+                Opacity = 0.75
+            };
+            LogoImage.Effect = _logoGlow;
+
+            LoadAssets();
+            BuildMuzzleSchedule();
+
+            Loaded += OnLoaded;
+            Closed += OnClosed;
         }
 
-        void Build()
+        private void OnLoaded(object sender, RoutedEventArgs e)
         {
-            var camera = new TransformGroup();
-            camera.Children.Add(_zoom);
-            camera.Children.Add(_move);
-            _scene.RenderTransform = camera;
-            Root.Children.Add(_scene);
+            _running = true;
+            _sw.Restart();
 
-            _scene.Children.Add(new Image { Source = Load(BackFile), Width = 1920, Height = 1080, Stretch = Stretch.UniformToFill });
-            _dark = Box(Brushes.Black);
-            _scene.Children.Add(_dark);
+            PlayIntroAudio();
+            SafeApplyFrame(0.0);
 
-            Point[] muzzles = { new(905, 505), new(1240, 718), new(430, 735), new(932, 803) };
-            for (int i = 0; i < muzzles.Length; i++)
+            _timer = new DispatcherTimer(DispatcherPriority.Render)
             {
-                var fire = new RadialGradientBrush();
-                fire.GradientStops.Add(new GradientStop(Colors.White, 0));
-                fire.GradientStops.Add(new GradientStop(Color.FromArgb(220, 255, 180, 30), 0.3));
-                fire.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 90, 0), 1));
-                _shots[i] = new Ellipse { Width = 170, Height = 120, Fill = fire, Opacity = 0 };
-                Canvas.SetLeft(_shots[i], muzzles[i].X - 85);
-                Canvas.SetTop(_shots[i], muzzles[i].Y - 60);
-                _scene.Children.Add(_shots[i]);
+                Interval = TimeSpan.FromMilliseconds(16)
+            };
+            _timer.Tick += OnTick;
+            _timer.Start();
+        }
+
+        private void OnClosed(object sender, EventArgs e)
+        {
+            _running = false;
+            try { _timer?.Stop(); } catch { }
+            try { _mediaPlayer?.Stop(); _mediaPlayer?.Close(); } catch { }
+        }
+
+        private void OnTick(object sender, EventArgs e)
+        {
+            if (!_running || _completed) return;
+
+            double t = _sw.Elapsed.TotalSeconds;
+
+            if (t >= Duration)
+            {
+                SafeApplyFrame(Duration);
+                CompleteSplash();
+                return;
             }
 
-            // трещины: красное свечение снизу, чёрный разлом сверху
-            for (int i = 0; i < 14; i++)
-            {
-                var points = new PointCollection { new Point(1300, 330) };
-                double angle = i * Math.PI * 2 / 14, x = 1300, y = 330;
-                for (int j = 0; j < 5; j++)
-                {
-                    double a = angle + _rng.NextDouble() - 0.5, len = 35 + _rng.Next(50);
-                    x += Math.Cos(a) * len;
-                    y += Math.Sin(a) * len * 0.6;
-                    points.Add(new Point(x, y));
-                }
-                _cracks.Children.Add(new Polyline { Points = points, Stroke = Brushes.Red, StrokeThickness = 11, Effect = _glow });
-                _cracks.Children.Add(new Polyline { Points = points, Stroke = Brushes.Black, StrokeThickness = 5 });
-            }
-            _cracks.RenderTransform = _crackScale;
-            _scene.Children.Add(_cracks);
-
-            _logo = new Image { Source = CutBlack(Load(LogoFile)), Width = 480, Height = 480, Opacity = 0, Effect = _glow,
-                                RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = _logoScale };
-            Canvas.SetLeft(_logo, 1060);
-            Canvas.SetTop(_logo, 130);
-            _scene.Children.Add(_logo);
-
-            _flash = Box(Brushes.White);
-            Root.Children.Add(_flash);
-
-            _loading = new Grid { Width = 1100, Height = 110, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 70), Opacity = 0 };
-            _status = new TextBlock { Foreground = Brushes.White, FontSize = 28, FontWeight = FontWeights.Bold };
-            var beta = new Border { Background = Brushes.DarkRed, Padding = new Thickness(16, 4, 16, 4), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-                                    Child = new TextBlock { Text = "BETA 0.2", Foreground = Brushes.White, FontSize = 24, FontWeight = FontWeights.Black } };
-            var track = new Border { Height = 16, VerticalAlignment = VerticalAlignment.Bottom, Background = new SolidColorBrush(Color.FromArgb(200, 30, 0, 0)) };
-            _bar = new Rectangle { Width = 0, Height = 16, Fill = Brushes.Red, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
-                                   Effect = new DropShadowEffect { Color = Colors.Red, ShadowDepth = 0, BlurRadius = 25 } };
-            foreach (UIElement item in new UIElement[] { _status, beta, track, _bar }) _loading.Children.Add(item);
-            Root.Children.Add(_loading);
-
-            _black = Box(Brushes.Black);
-            Root.Children.Add(_black);
+            SafeApplyFrame(t);
         }
 
-        static Rectangle Box(Brush brush) => new Rectangle { Width = 1920, Height = 1080, Fill = brush, Opacity = 0, IsHitTestVisible = false };
-
-        static BitmapSource Load(string name)
+        private void SafeApplyFrame(double t)
         {
-            try { return new BitmapImage(new Uri("pack://application:,,,/" + name)); }
-            catch { return null; }
+            try { ApplyFrame(t); } catch { }
         }
 
-        // тёмный фон логотипа становится прозрачным
-        static BitmapSource CutBlack(BitmapSource source)
+        private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (source == null) return null;
-            var image = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
-            int w = image.PixelWidth, h = image.PixelHeight;
-            var px = new byte[w * h * 4];
-            image.CopyPixels(px, w * 4, 0);
-            for (int i = 0; i < px.Length; i += 4)
-            {
-                int light = Math.Max(px[i], Math.Max(px[i + 1], px[i + 2]));
-                px[i + 3] = (byte)Math.Clamp((light - 45) * 6, 0, 255);
-            }
-            return BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, px, w * 4);
+            if (_sw.Elapsed.TotalSeconds < 0.4) return;
+            CompleteSplash();
         }
 
-        void PlaySound()
+        private void CompleteSplash()
+        {
+            if (_completed) return;
+            _completed = true;
+            _running = false;
+
+            try { _timer?.Stop(); } catch { }
+            try { _mediaPlayer?.Stop(); } catch { }
+
+            try { Completed?.Invoke(this, EventArgs.Empty); } catch { }
+            try { Close(); } catch { }
+        }
+
+        private void LoadAssets()
+        {
+            BitmapSource bg = LoadBitmap(BgFileName);
+            if (bg != null) BgImage.Source = bg;
+
+            BitmapSource logo = LoadBitmap(LogoFileName);
+            if (logo != null) LogoImage.Source = RemoveBlackBackground(logo);
+        }
+
+        private static string FindFile(string fileName)
         {
             try
             {
-                var res = Application.GetResourceStream(new Uri("pack://application:,,,/" + SoundFile));
-                string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), SoundFile);
-                using (var file = System.IO.File.Create(path)) res.Stream.CopyTo(file);
-                _player.Open(new Uri(path));
-                _player.Volume = 1;
-                _player.Play();
+                string baseDir = AppContext.BaseDirectory;
+
+                string[] candidates =
+                {
+                    System.IO.Path.Combine(baseDir, fileName),
+                    System.IO.Path.Combine(baseDir, "Resources", fileName),
+                    System.IO.Path.Combine(Environment.CurrentDirectory, fileName),
+                    System.IO.Path.Combine(Environment.CurrentDirectory, "Resources", fileName)
+                };
+
+                foreach (var c in candidates)
+                {
+                    if (File.Exists(c)) return c;
+                }
+            }
+            catch { }
+
+            return null;
+        }
+
+        private static BitmapSource LoadBitmap(string fileName)
+        {
+            try
+            {
+                string path = FindFile(fileName);
+                if (path != null)
+                {
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.UriSource = new Uri(path, UriKind.Absolute);
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    return bmp;
+                }
+
+                var res = new BitmapImage();
+                res.BeginInit();
+                res.UriSource = new Uri($"pack://application:,,,/{fileName}", UriKind.Absolute);
+                res.CacheOption = BitmapCacheOption.OnLoad;
+                res.EndInit();
+                res.Freeze();
+                return res;
+            }
+            catch { return null; }
+        }
+
+        private static BitmapSource RemoveBlackBackground(BitmapSource source)
+        {
+            try
+            {
+                var formatted = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+                int width = formatted.PixelWidth;
+                int height = formatted.PixelHeight;
+                int stride = width * 4;
+
+                byte[] pixels = new byte[stride * height];
+                formatted.CopyPixels(pixels, stride, 0);
+
+                for (int i = 0; i < pixels.Length; i += 4)
+                {
+                    byte b = pixels[i];
+                    byte g = pixels[i + 1];
+                    byte r = pixels[i + 2];
+
+                    int maxRgb = Math.Max(r, Math.Max(g, b));
+                    byte alpha;
+
+                    if (maxRgb <= 16)
+                    {
+                        alpha = 0;
+                    }
+                    else if (maxRgb < 64)
+                    {
+                        alpha = (byte)((maxRgb - 16) * 255 / (64 - 16));
+                        if (r > 24 && r > g * 1.45 && r > b * 1.45)
+                        {
+                            int boost = (int)(alpha * 1.45);
+                            if (boost > 255) boost = 255;
+                            alpha = (byte)boost;
+                        }
+                    }
+                    else
+                    {
+                        alpha = 255;
+                    }
+
+                    pixels[i + 3] = alpha;
+                }
+
+                var result = BitmapSource.Create(
+                    width, height, formatted.DpiX, formatted.DpiY,
+                    PixelFormats.Bgra32, null, pixels, stride);
+                result.Freeze();
+                return result;
+            }
+            catch { return source; }
+        }
+
+        private void PlayIntroAudio()
+        {
+            try
+            {
+                string path = FindFile(AudioFileName);
+                _mediaPlayer = new MediaPlayer();
+
+                if (path != null)
+                    _mediaPlayer.Open(new Uri(path, UriKind.Absolute));
+                else
+                    _mediaPlayer.Open(new Uri("pack://application:,,,/" + AudioFileName, UriKind.Absolute));
+
+                _mediaPlayer.Volume = 1.0;
+                _mediaPlayer.Play();
             }
             catch { }
         }
 
-        static double Part(double t, double from, double to) => Math.Clamp((t - from) / (to - from), 0, 1);
-        static double Mix(double a, double b, double k) => a + (b - a) * k;
-
-        void Frame(object sender, EventArgs e)
+        private void BuildMuzzleSchedule()
         {
-            double t = _sw.Elapsed.TotalSeconds;
-            if (t >= 7) { Finish(); return; }
-
-            // камера: перестрелка, подлёт к крыше, вход внутрь ангара
-            double rise = Math.Pow(Part(t, 2.5, 4.2), 2), dive = Math.Pow(Part(t, 6.1, 7), 2);
-            double s = Mix(Mix(1.06, 1.43, rise), 2.7, dive);
-            double fx = Mix(Mix(960, 1248, rise), 1060, dive);
-            double fy = Mix(Mix(540, 378, rise), 690, dive);
-            double shake = t < 2.5 ? 7 : t >= 4.5 ? 3 + 40 * Math.Max(0, 1 - (t - 4.5) * 2.5) : 2;
-            _zoom.ScaleX = _zoom.ScaleY = s;
-            _move.X = 960 - fx * s + (_rng.NextDouble() - 0.5) * shake;
-            _move.Y = 540 - fy * s + (_rng.NextDouble() - 0.5) * shake;
-            _dark.Opacity = 0.45 * rise;
-
-            double fired = 0;
-            for (int i = 0; i < _shots.Length; i++)
+            double[][] muzzles =
             {
-                bool on = t < 3.2 && (t * 9 + i * 1.7) % (2.3 + i * 0.4) < 0.6;
-                _shots[i].Opacity = on ? 1 : 0;
-                if (on) fired = 0.08;
+                new double[] { 575, 325, 155, -8 },
+                new double[] { 855, 470, 125, 176 },
+                new double[] { 235, 495, 115, 4 },
+                new double[] { 640, 545, 95, 0 },
+                new double[] { 720, 535, 95, 8 }
+            };
+
+            var list = new List<MuzzleEvent>();
+            double t = 0.06;
+            int idx = 0;
+
+            while (t < 2.45)
+            {
+                var m = muzzles[idx % muzzles.Length];
+                list.Add(new MuzzleEvent
+                {
+                    Time = t,
+                    X = m[0] + (_rng.NextDouble() - 0.5) * 14,
+                    Y = m[1] + (_rng.NextDouble() - 0.5) * 10,
+                    Size = m[2] * (0.85 + _rng.NextDouble() * 0.3),
+                    Angle = m[3] + (_rng.NextDouble() - 0.5) * 12
+                });
+
+                t += 0.085 + _rng.NextDouble() * 0.12;
+                idx++;
             }
 
-            // удар логотипа
-            double fall = Part(t, 4.2, 4.5);
-            _logo.Opacity = fall > 0 ? 1 : 0;
-            _logoScale.ScaleX = _logoScale.ScaleY = 3 - 2 * fall * fall;
-            _crackScale.ScaleX = _crackScale.ScaleY = Part(t, 4.5, 4.65);
-            _glow.BlurRadius = 30 + 18 * Math.Sin(t * 6);
-
-            double hit = t >= 4.5 ? Math.Max(0, 1 - (t - 4.5) * 4) : 0;
-            _flash.Fill = hit > 0.5 ? Brushes.White : hit > 0 ? Brushes.Red : Brushes.Orange;
-            _flash.Opacity = hit > 0 ? hit * 0.85 : fired;
-
-            // загрузка и затухание
-            double load = Part(t, 4.8, 6.9);
-            _loading.Opacity = Part(t, 4.6, 4.9);
-            _bar.Width = 1100 * load;
-            string step = load < 0.35 ? "ЗАРЯЖАЕМ СТВОЛЫ" : load < 0.7 ? "ВСКРЫВАЕМ КРЫШУ" : load < 1 ? "ЗАХОДИМ ВНУТРЬ" : "ГОТОВО";
-            _status.Text = $"{step}  {(int)(load * 100)}%";
-            _black.Opacity = Part(t, 6.6, 7);
-            _player.Volume = 1 - Part(t, 5.5, 7);
+            _muzzleEvents = list.ToArray();
         }
 
-        void Finish()
+        private void ApplyFrame(double t)
         {
-            if (_done) return;
-            _done = true;
-            CompositionTarget.Rendering -= Frame;
-            _player.Close();
-            var main = new MainWindow();
-            Application.Current.MainWindow = main;
-            main.Show();
-            Close();
+            double camScale, camTx, camTy, camRot;
+            double shakeX = 0, shakeY = 0, shakeRot = 0;
+            double baseScale = 1.08;
+
+            if (t < 2.5)
+            {
+                double u = t;
+                camScale = baseScale + 0.015 * Math.Sin(u * 3.1);
+                camTx = Math.Sin(u * 1.7) * 10;
+                camTy = Math.Cos(u * 1.3) * 8;
+                camRot = Math.Sin(u * 1.1) * 0.35;
+
+                shakeX = Math.Sin(u * 47.0) * 3.4 + Math.Sin(u * 73.0 + 1.3) * 1.9;
+                shakeY = Math.Cos(u * 53.0) * 2.9 + Math.Sin(u * 89.0 + 0.7) * 1.6;
+                shakeRot = Math.Sin(u * 41.0) * 0.35;
+            }
+            else if (t < 4.2)
+            {
+                double u = (t - 2.5) / (4.2 - 2.5);
+                double ease = u * u * (3.0 - 2.0 * u);
+                double accel = Math.Pow(u, 1.35);
+
+                double endScale = baseScale * 1.35;
+                camScale = baseScale + (endScale - baseScale) * accel;
+
+                double targetTx = (640.0 - RoofX) * endScale + (ImpactScreenX - 640.0);
+                double targetTy = (360.0 - RoofY) * endScale + (ImpactScreenY - 360.0);
+
+                camTx = (Math.Sin(2.5 * 1.7) * 10) * (1 - ease) + targetTx * accel;
+                camTy = (Math.Cos(2.5 * 1.3) * 8) * (1 - ease) + targetTy * accel;
+                camRot = (Math.Sin(2.5 * 1.1) * 0.35) * (1 - ease);
+
+                shakeX = Math.Sin(t * 60.0) * 1.2 * u;
+                shakeY = Math.Cos(t * 65.0) * 1.0 * u;
+            }
+            else
+            {
+                double endScale = baseScale * 1.35;
+                camScale = endScale;
+                camTx = (640.0 - RoofX) * endScale + (ImpactScreenX - 640.0);
+                camTy = (360.0 - RoofY) * endScale + (ImpactScreenY - 360.0);
+                camRot = 0;
+
+                if (t >= 4.5)
+                {
+                    double dt = t - 4.5;
+                    double decay = Math.Exp(-dt * 8.5);
+
+                    shakeX = Math.Sin(dt * 95.0) * 38.0 * decay + Math.Sin(t * 19.0) * 1.3;
+                    shakeY = Math.Cos(dt * 110.0) * 32.0 * decay + Math.Cos(t * 17.0) * 1.1;
+                    shakeRot = Math.Sin(dt * 80.0) * 2.8 * decay + Math.Sin(t * 11.0) * 0.12;
+                }
+            }
+
+            CamScale.ScaleX = camScale;
+            CamScale.ScaleY = camScale;
+            CamTranslate.X = camTx;
+            CamTranslate.Y = camTy;
+            CamRotate.Angle = camRot;
+
+            ShakeTranslate.X = shakeX;
+            ShakeTranslate.Y = shakeY;
+            ShakeRotate.Angle = shakeRot;
+
+            MuzzleCanvas.Children.Clear();
+            double fullFlash = 0.0;
+
+            if (t >= 0.0 && t < 2.55 && _muzzleEvents != null)
+            {
+                foreach (var ev in _muzzleEvents)
+                {
+                    double dt = t - ev.Time;
+                    if (dt < 0 || dt > 0.085) continue;
+
+                    double k = 1.0 - dt / 0.085;
+                    double sz = ev.Size * (0.75 + 0.55 * (1.0 - k));
+
+                    DrawMuzzleFlash(ev.X, ev.Y, sz, ev.Angle, k);
+                    fullFlash = Math.Max(fullFlash, k * 0.22);
+                }
+            }
+
+            MuzzleFullFlash.Opacity = fullFlash;
+
+            if (t < 2.5) DarkOverlay.Opacity = 0.0;
+            else if (t < 4.2)
+            {
+                double u = (t - 2.5) / (4.2 - 2.5);
+                DarkOverlay.Opacity = 0.45 * u;
+            }
+            else if (t < 4.5) DarkOverlay.Opacity = 0.45;
+            else
+            {
+                double dt = t - 4.5;
+                DarkOverlay.Opacity = 0.45 + 0.15 * Math.Min(1.0, dt * 2.0);
+            }
+
+            if (t < 4.2)
+            {
+                LogoImage.Opacity = 0;
+                LogoScale.ScaleX = 3.0;
+                LogoScale.ScaleY = 3.0;
+                LogoTranslate.Y = -240;
+            }
+            else if (t < 4.5)
+            {
+                double u = (t - 4.2) / 0.3;
+                double easeIn = Math.Pow(u, 1.6);
+
+                LogoImage.Opacity = Math.Min(1.0, u * 4.0);
+
+                double scale = 3.0 - 2.0 * easeIn;
+                LogoScale.ScaleX = scale;
+                LogoScale.ScaleY = scale;
+
+                double yStart = -240.0;
+                double yEnd = 0.0;
+                LogoTranslate.Y = yStart + (yEnd - yStart) * easeIn;
+                LogoRotate.Angle = (1.0 - u) * -4.0;
+
+                _logoGlow.BlurRadius = 38;
+                _logoGlow.Opacity = 0.75;
+            }
+            else
+            {
+                double dt = t - 4.5;
+
+                double recoil = Math.Exp(-dt * 18.0) * Math.Sin(dt * 45.0) * 0.055;
+                double pulse = 1.0 + 0.012 * Math.Sin(dt * 6.8);
+
+                LogoScale.ScaleX = 1.0 + recoil + (pulse - 1.0);
+                LogoScale.ScaleY = 1.0 + recoil + (pulse - 1.0);
+                LogoRotate.Angle = Math.Sin(dt * 20.0) * 0.4 * Math.Exp(-dt * 6.0);
+                LogoTranslate.Y = 0;
+                LogoImage.Opacity = 1.0;
+
+                double glowPulse = 0.5 + 0.5 * Math.Sin(dt * 6.8);
+                _logoGlow.BlurRadius = 26 + 26 * glowPulse;
+                _logoGlow.Opacity = 0.55 + 0.45 * glowPulse;
+            }
+
+            if (t >= 4.5 && !_impactDone)
+            {
+                _impactDone = true;
+                DrawRoofCracks();
+            }
+
+            if (t >= 4.5)
+            {
+                double dt = t - 4.5;
+                CracksCanvas.Opacity = 0.82 + 0.18 * Math.Sin(dt * 6.8);
+            }
+
+            if (t >= 4.5 && t < 4.85)
+            {
+                double dt = t - 4.5;
+                double flash = Math.Exp(-dt * 24.0);
+                ImpactFlash.Opacity = Math.Clamp(flash * 0.95, 0, 1);
+            }
+            else
+            {
+                ImpactFlash.Opacity = 0;
+            }
+
+            if (t < 4.5)
+            {
+                LoadingHud.Opacity = 0;
+            }
+            else
+            {
+                double appear = Math.Clamp((t - 4.5) / 0.35, 0, 1);
+                LoadingHud.Opacity = appear;
+
+                double prog = Math.Clamp((t - 4.6) / (7.0 - 4.6), 0, 1);
+                double barWidth = 820.0 * prog;
+
+                ProgressFill.Width = barWidth;
+                ProgressGloss.Width = Math.Max(0, barWidth - 4);
+
+                int pct = (int)Math.Round(prog * 100.0);
+                PercentText.Text = $"{pct}%";
+
+                if (pct < 30) StatusText.Text = "ИНИЦИАЛИЗАЦИЯ СИСТЕМЫ...";
+                else if (pct < 65) StatusText.Text = "СИНХРОНИЗАЦИЯ ОВЕРЛЕЯ...";
+                else if (pct < 94) StatusText.Text = "КАЛИБРОВКА ПРОФИЛЕЙ...";
+                else StatusText.Text = "ГОТОВО К ЗАПУСКУ";
+            }
+
+            try
+            {
+                if (_mediaPlayer != null)
+                {
+                    if (t < 5.5) _mediaPlayer.Volume = 1.0;
+                    else if (t < 7.0)
+                    {
+                        double v = 1.0 - (t - 5.5) / 1.5;
+                        _mediaPlayer.Volume = Math.Clamp(v, 0.0, 1.0);
+                    }
+                    else _mediaPlayer.Volume = 0.0;
+                }
+            }
+            catch { }
+        }
+
+        private void DrawMuzzleFlash(double x, double y, double size, double angleDeg, double life)
+        {
+            var container = new Canvas();
+            Canvas.SetLeft(container, x);
+            Canvas.SetTop(container, y);
+
+            var core = new Ellipse
+            {
+                Width = size * 0.9,
+                Height = size * 0.65,
+                Opacity = Math.Clamp(life * 1.2, 0, 1)
+            };
+
+            var coreBrush = new RadialGradientBrush
+            {
+                GradientOrigin = new Point(0.35, 0.5),
+                Center = new Point(0.35, 0.5),
+                RadiusX = 0.65,
+                RadiusY = 0.55
+            };
+            coreBrush.GradientStops.Add(new GradientStop(Color.FromRgb(255, 255, 235), 0));
+            coreBrush.GradientStops.Add(new GradientStop(Color.FromRgb(255, 210, 80), 0.35));
+            coreBrush.GradientStops.Add(new GradientStop(Color.FromArgb(180, 255, 110, 0), 0.7));
+            coreBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 60, 0), 1));
+            core.Fill = coreBrush;
+
+            Canvas.SetLeft(core, -size * 0.35);
+            Canvas.SetTop(core, -size * 0.32);
+            container.Children.Add(core);
+
+            var streak = new Polygon
+            {
+                Opacity = Math.Clamp(life * 1.1, 0, 1),
+                Fill = new SolidColorBrush(Color.FromArgb(210, 255, 230, 150)),
+                Points = new PointCollection
+                {
+                    new Point(0, -size * 0.08),
+                    new Point(size * 0.85, 0),
+                    new Point(0, size * 0.08),
+                    new Point(-size * 0.2, 0)
+                }
+            };
+            container.Children.Add(streak);
+
+            container.RenderTransform = new RotateTransform(angleDeg, 0, 0);
+            MuzzleCanvas.Children.Add(container);
+        }
+
+        private void DrawRoofCracks()
+        {
+            CracksCanvas.Children.Clear();
+
+            var crater = new Ellipse { Width = 480, Height = 310, Opacity = 0.88 };
+            var craterBrush = new RadialGradientBrush();
+            craterBrush.GradientStops.Add(new GradientStop(Color.FromArgb(235, 8, 0, 0), 0));
+            craterBrush.GradientStops.Add(new GradientStop(Color.FromArgb(175, 28, 0, 0), 0.45));
+            craterBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, 0, 0, 0), 1));
+            crater.Fill = craterBrush;
+
+            Canvas.SetLeft(crater, RoofX - 240);
+            Canvas.SetTop(crater, RoofY - 155);
+            CracksCanvas.Children.Add(crater);
+
+            int mainCount = 18;
+
+            for (int i = 0; i < mainCount; i++)
+            {
+                double angle = (Math.PI * 2.0 * i / mainCount) + (_rng.NextDouble() - 0.5) * 0.18;
+                double len = 110 + _rng.NextDouble() * 195;
+                if (Math.Abs(Math.Cos(angle)) > 0.75) len *= 1.25;
+
+                Point p0 = new Point(RoofX + Math.Cos(angle) * 35, RoofY + Math.Sin(angle) * 22);
+                Point p1 = new Point(
+                    RoofX + Math.Cos(angle + (_rng.NextDouble() - 0.5) * 0.35) * len * 0.55,
+                    RoofY + Math.Sin(angle + (_rng.NextDouble() - 0.5) * 0.35) * len * 0.36);
+                Point p2 = new Point(
+                    RoofX + Math.Cos(angle + (_rng.NextDouble() - 0.5) * 0.5) * len,
+                    RoofY + Math.Sin(angle + (_rng.NextDouble() - 0.5) * 0.5) * len * 0.68);
+
+                DrawCrackBranch(p0, p1, p2, 6.5 - (i % 3) * 1.2);
+
+                int sub = 1 + _rng.Next(0, 2);
+                for (int s = 0; s < sub; s++)
+                {
+                    double tSub = 0.35 + _rng.NextDouble() * 0.45;
+                    Point mid = new Point(p0.X + (p2.X - p0.X) * tSub, p0.Y + (p2.Y - p0.Y) * tSub);
+
+                    double subAngle = angle + (_rng.NextDouble() > 0.5 ? 1 : -1) * (0.45 + _rng.NextDouble() * 0.5);
+                    double subLen = 45 + _rng.NextDouble() * 80;
+
+                    Point sm = new Point(mid.X + Math.Cos(subAngle) * subLen * 0.5, mid.Y + Math.Sin(subAngle) * subLen * 0.35);
+                    Point se = new Point(
+                        mid.X + Math.Cos(subAngle + (_rng.NextDouble() - 0.5) * 0.4) * subLen,
+                        mid.Y + Math.Sin(subAngle + (_rng.NextDouble() - 0.5) * 0.4) * subLen * 0.65);
+
+                    DrawCrackBranch(mid, sm, se, 3.6);
+                }
+            }
+        }
+
+        private void DrawCrackBranch(Point a, Point b, Point c, double baseWidth)
+        {
+            var geo = new PathGeometry();
+            var fig = new PathFigure { StartPoint = a, IsClosed = false, IsFilled = false };
+            fig.Segments.Add(new PolyLineSegment(new PointCollection { b, c }, true));
+            geo.Figures.Add(fig);
+
+            var glow = new ShapePath
+            {
+                Data = geo,
+                Stroke = new SolidColorBrush(Color.FromArgb(180, 255, 20, 20)),
+                StrokeThickness = baseWidth * 3.1,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Opacity = 0.75,
+                Effect = new DropShadowEffect
+                {
+                    Color = Color.FromRgb(255, 0, 0),
+                    BlurRadius = 20,
+                    ShadowDepth = 0,
+                    Opacity = 0.95
+                }
+            };
+            CracksCanvas.Children.Add(glow);
+
+            var dark = new ShapePath
+            {
+                Data = geo,
+                Stroke = new SolidColorBrush(Color.FromRgb(10, 0, 0)),
+                StrokeThickness = baseWidth * 1.35,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round
+            };
+            CracksCanvas.Children.Add(dark);
+
+            var hot = new ShapePath
+            {
+                Data = geo,
+                Stroke = new SolidColorBrush(Color.FromArgb(240, 255, 65, 35)),
+                StrokeThickness = Math.Max(1.2, baseWidth * 0.38),
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round
+            };
+            CracksCanvas.Children.Add(hot);
         }
     }
 }
