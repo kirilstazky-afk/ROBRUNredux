@@ -1,468 +1,722 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
-using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
-using System.Windows.Threading;
 
 namespace ROBRUNRedux
 {
     public partial class SplashWindow : Window
     {
+        public event EventHandler Completed;
+
+        private const double Duration = 7.0;
+        private const string LogoFileName = "file_00000000802482468db58ebf3a78cf59.png";
+        private const string BgFileName = "IMG_57c705b0-6be7-4711-ab6e-d75dd5ee70fc.jpg";
+        private const string AudioFileName = "splash_intro.mp3";
+
+        // Точка удара в мировых координатах 1280x720 (крыша ангара справа-сверху)
+        private const double RoofX = 770.0;
+        private const double RoofY = 205.0;
+
+        // Куда крыша приходит на экране после подлёта камеры
+        private const double ImpactScreenX = 640.0;
+        private const double ImpactScreenY = 320.0;
+
+        private readonly Stopwatch _sw = new Stopwatch();
+        private bool _running;
+        private bool _completed;
+        private bool _impactDone;
+
+        private MediaPlayer _mediaPlayer;
         private readonly Random _rng = new Random(1337);
-        private readonly Stopwatch _sw = Stopwatch.StartNew();
-        private DispatcherTimer _uiTimer;
+
+        private struct MuzzleEvent
+        {
+            public double Time;
+            public double X;
+            public double Y;
+            public double Size;
+            public double Angle;
+        }
+
+        private MuzzleEvent[] _muzzleEvents;
 
         public SplashWindow()
         {
             InitializeComponent();
+
+            LoadAssets();
+            BuildMuzzleSchedule();
+
             Loaded += OnLoaded;
-            Closed += (_, _) => { if (_uiTimer != null) _uiTimer.Stop(); };
+            Closed += OnClosed;
         }
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
-            SpawnBokeh();
-            SpawnFlare();
+            _running = true;
+            _sw.Restart();
 
-            var flash = new DoubleAnimationUsingKeyFrames();
-            flash.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
-            flash.KeyFrames.Add(new LinearDoubleKeyFrame(0.26, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(80))));
-            flash.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(380))));
-            Flash.BeginAnimation(UIElement.OpacityProperty, flash);
-
-            GlowMain.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, 0.95, TimeSpan.FromMilliseconds(820))
-                {
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-                });
-
-            GlowViolet.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, 0.75, TimeSpan.FromMilliseconds(1100))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(180),
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-                });
-
-            GlowCore.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, 0.80, TimeSpan.FromMilliseconds(620))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(100),
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-                });
-
-            AnimateAurora(Aurora1, 180, 0.28, 4200);
-            AnimateAurora(Aurora2, 260, 0.24, 5200);
-            AnimateAurora(Aurora3, 220, 0.26, 4600);
-
-            BeamTranslate.X = -520;
-            LightBeam.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, 0.75, TimeSpan.FromMilliseconds(420))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(100),
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-                });
-            BeamTranslate.BeginAnimation(TranslateTransform.XProperty,
-                new DoubleAnimation(-520, 620, TimeSpan.FromMilliseconds(1350))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(100),
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                });
-
-            ScanTranslate.Y = -300;
-            var scanOp = new DoubleAnimationUsingKeyFrames();
-            scanOp.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(220))));
-            scanOp.KeyFrames.Add(new LinearDoubleKeyFrame(0.45, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(380))));
-            scanOp.KeyFrames.Add(new LinearDoubleKeyFrame(0.45, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1100))));
-            scanOp.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1280))));
-            ScanLine.BeginAnimation(UIElement.OpacityProperty, scanOp);
-            ScanTranslate.BeginAnimation(TranslateTransform.YProperty,
-                new DoubleAnimation(-300, 300, TimeSpan.FromMilliseconds(1050))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(220),
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseInOut }
-                });
-
-            ShockwaveScale.ScaleX = ShockwaveScale.ScaleY = 0.3;
-            var swScale = new DoubleAnimation(0.3, 2.8, TimeSpan.FromMilliseconds(900))
+            try
             {
-                BeginTime = TimeSpan.FromMilliseconds(460),
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            ShockwaveScale.BeginAnimation(ScaleTransform.ScaleXProperty, swScale);
-            ShockwaveScale.BeginAnimation(ScaleTransform.ScaleYProperty, swScale);
+                CompositionTarget.Rendering += OnRendering;
+            }
+            catch { }
 
-            var swOpacity = new DoubleAnimationUsingKeyFrames();
-            swOpacity.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(450))));
-            swOpacity.KeyFrames.Add(new LinearDoubleKeyFrame(0.85, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(490))));
-            swOpacity.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1350))));
-            Shockwave.BeginAnimation(UIElement.OpacityProperty, swOpacity);
-
-            Orbit1Rotate.BeginAnimation(RotateTransform.AngleProperty,
-                new DoubleAnimation(0, 360, TimeSpan.FromSeconds(8.5))
-                {
-                    RepeatBehavior = RepeatBehavior.Forever
-                });
-            Orbit2Rotate.BeginAnimation(RotateTransform.AngleProperty,
-                new DoubleAnimation(-30, -390, TimeSpan.FromSeconds(11))
-                {
-                    RepeatBehavior = RepeatBehavior.Forever
-                });
-            Orbit3Rotate.BeginAnimation(RotateTransform.AngleProperty,
-                new DoubleAnimation(60, 420, TimeSpan.FromSeconds(6.5))
-                {
-                    RepeatBehavior = RepeatBehavior.Forever
-                });
-
-            var crownAnim = new DoubleAnimation(0.2, 1.0, TimeSpan.FromMilliseconds(720))
-            {
-                BeginTime = TimeSpan.FromMilliseconds(200),
-                EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 }
-            };
-            CrownScale.BeginAnimation(ScaleTransform.ScaleXProperty, crownAnim);
-            CrownScale.BeginAnimation(ScaleTransform.ScaleYProperty, crownAnim);
-
-            RingScale.ScaleX = RingScale.ScaleY = 0.55;
-            var ringScale = new DoubleAnimation(0.55, 1.95, TimeSpan.FromMilliseconds(950))
-            {
-                BeginTime = TimeSpan.FromMilliseconds(180),
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            RingScale.BeginAnimation(ScaleTransform.ScaleXProperty, ringScale);
-            RingScale.BeginAnimation(ScaleTransform.ScaleYProperty, ringScale);
-
-            CrownRing.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0.85, 0.0, TimeSpan.FromMilliseconds(950))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(180),
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                });
-
-            AnimateTitle(TitleLine1, Title1Scale, Title1Translate, 430);
-            AnimateTitle(TitleLine2, Title2Scale, Title2Translate, 560);
-
-            TitleDivider.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(350))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(700)
-                });
-            TitleDivider.BeginAnimation(FrameworkElement.WidthProperty,
-                new DoubleAnimation(0, 420, TimeSpan.FromMilliseconds(620))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(700),
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                });
-
-            BetaTranslate.Y = 12;
-            BetaBadge.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(450))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(780),
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-                });
-            BetaTranslate.BeginAnimation(TranslateTransform.YProperty,
-                new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(480))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(780),
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                });
-
-            SubtitleBlock.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(520))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(920),
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-                });
-
-            ProgressTrack.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(960)
-                });
-            ProgressFill.BeginAnimation(FrameworkElement.WidthProperty,
-                new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(1600))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(1000),
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
-                });
-
-            ShineTranslate.X = -100;
-            ShineTranslate.BeginAnimation(TranslateTransform.XProperty,
-                new DoubleAnimation(-100, 390, TimeSpan.FromMilliseconds(1500))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(1050),
-                    RepeatBehavior = RepeatBehavior.Forever
-                });
-
-            StatusPanel.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(1000)
-                });
-
-            _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
-            _uiTimer.Tick += OnUiTick;
-            _uiTimer.Start();
-
-            AnimateBracket(BracketTL, 260);
-            AnimateBracket(BracketTR, 320);
-            AnimateBracket(BracketBL, 380);
-            AnimateBracket(BracketBR, 440);
-
-            TopMeta.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, 0.5, TimeSpan.FromMilliseconds(600))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(480)
-                });
-
-            FooterBlock.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, 0.9, TimeSpan.FromMilliseconds(500))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(1100)
-                });
-
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(3150) };
-            timer.Tick += (_, _) =>
-            {
-                timer.Stop();
-                if (_uiTimer != null) _uiTimer.Stop();
-
-                var scaleOut = new DoubleAnimation(1.0, 1.04, TimeSpan.FromMilliseconds(420))
-                {
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
-                };
-                RootScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleOut);
-                RootScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleOut);
-
-                var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(420))
-                {
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
-                };
-                fadeOut.Completed += (_, _) =>
-                {
-                    var main = new MainWindow();
-                    Application.Current.MainWindow = main;
-                    main.Show();
-                    Close();
-                };
-                BeginAnimation(UIElement.OpacityProperty, fadeOut);
-            };
-            timer.Start();
+            PlayIntroAudio();
+            ApplyFrame(0.0);
         }
 
-        private void OnUiTick(object sender, EventArgs e)
+        private void OnClosed(object sender, EventArgs e)
         {
-            double ms = _sw.Elapsed.TotalMilliseconds;
-            double p = Math.Clamp((ms - 1000.0) / 1600.0, 0.0, 1.0);
-            PercentText.Text = $"{(int)Math.Round(p * 100)}%";
+            _running = false;
 
-            if (p < 0.22) StatusText.Text = "INITIALIZING CORE...";
-            else if (p < 0.48) StatusText.Text = "LOADING SKY PRESETS...";
-            else if (p < 0.72) StatusText.Text = "CALIBRATING 2D LAYER...";
-            else if (p < 0.94) StatusText.Text = "SYNCING OVERLAY...";
-            else StatusText.Text = "READY";
-
-            if (p >= 1.0 && _uiTimer != null)
-                _uiTimer.Stop();
-        }
-
-        private static void AnimateTitle(TextBlock block, ScaleTransform scale, TranslateTransform translate, int delayMs)
-        {
-            scale.ScaleX = scale.ScaleY = 0.82;
-            translate.Y = 30;
-            block.Opacity = 0;
-
-            block.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(620))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(delayMs),
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-                });
-
-            var sc = new DoubleAnimation(0.82, 1.0, TimeSpan.FromMilliseconds(700))
+            try
             {
-                BeginTime = TimeSpan.FromMilliseconds(delayMs),
-                EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.25 }
-            };
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, sc);
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty, sc);
+                CompositionTarget.Rendering -= OnRendering;
+            }
+            catch { }
 
-            translate.BeginAnimation(TranslateTransform.YProperty,
-                new DoubleAnimation(30, 0, TimeSpan.FromMilliseconds(700))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(delayMs),
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                });
-        }
-
-        private static void AnimateAurora(Path path, int delayMs, double targetOpacity, int moveMs)
-        {
-            path.Opacity = 0;
-            path.StrokeDashOffset = 0;
-
-            path.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, targetOpacity, TimeSpan.FromMilliseconds(900))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(delayMs),
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-                });
-
-            path.BeginAnimation(Shape.StrokeDashOffsetProperty,
-                new DoubleAnimation(0, -900, TimeSpan.FromMilliseconds(moveMs))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(delayMs),
-                    RepeatBehavior = RepeatBehavior.Forever
-                });
-        }
-
-        private static void AnimateBracket(Path bracket, int delayMs)
-        {
-            bracket.Opacity = 0;
-            bracket.StrokeDashOffset = 70;
-
-            bracket.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, 0.85, TimeSpan.FromMilliseconds(400))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(delayMs),
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-                });
-
-            bracket.BeginAnimation(Shape.StrokeDashOffsetProperty,
-                new DoubleAnimation(70, 0, TimeSpan.FromMilliseconds(650))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(delayMs),
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                });
-        }
-
-        private void SpawnBokeh()
-        {
-            int bokehCount = 18;
-            for (int i = 0; i < bokehCount; i++)
+            try
             {
-                double size = 20 + _rng.NextDouble() * 80;
-                Color col = i % 3 == 0
-                    ? Color.FromRgb(90, 140, 255)
-                    : i % 3 == 1
-                        ? Color.FromRgb(150, 100, 255)
-                        : Color.FromRgb(120, 200, 255);
+                _mediaPlayer?.Stop();
+                _mediaPlayer?.Close();
+            }
+            catch { }
+        }
 
-                var e = new Ellipse
-                {
-                    Width = size,
-                    Height = size,
-                    Fill = new SolidColorBrush(col),
-                    Opacity = 0.03 + _rng.NextDouble() * 0.10,
-                    IsHitTestVisible = false
-                };
-                e.Effect = new BlurEffect { Radius = 10 + _rng.NextDouble() * 14 };
+        private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            CompleteSplash();
+        }
 
-                Canvas.SetLeft(e, _rng.NextDouble() * 960 - size / 2);
-                Canvas.SetTop(e, _rng.NextDouble() * 540 - size / 2);
-                BokehCanvas.Children.Add(e);
+        private void CompleteSplash()
+        {
+            if (_completed) return;
+            _completed = true;
+            _running = false;
 
-                var twinkle = new DoubleAnimation(e.Opacity, Math.Max(0.02, e.Opacity * 0.35),
-                    TimeSpan.FromMilliseconds(1400 + _rng.Next(1800)))
-                {
-                    AutoReverse = true,
-                    RepeatBehavior = RepeatBehavior.Forever
-                };
-                e.BeginAnimation(UIElement.OpacityProperty, twinkle);
+            try { CompositionTarget.Rendering -= OnRendering; } catch { }
+            try { _mediaPlayer?.Stop(); } catch { }
 
-                var tt = new TranslateTransform(0, 0);
-                e.RenderTransform = tt;
-                var dy = new DoubleAnimation(0, 16 + _rng.NextDouble() * 22,
-                    TimeSpan.FromMilliseconds(2800 + _rng.Next(2200)))
-                {
-                    AutoReverse = true,
-                    RepeatBehavior = RepeatBehavior.Forever,
-                    EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-                };
-                tt.BeginAnimation(TranslateTransform.YProperty, dy);
+            Completed?.Invoke(this, EventArgs.Empty);
+            Close();
+        }
+
+        // ================= ЗАГРУЗКА РЕСУРСОВ =================
+        private void LoadAssets()
+        {
+            BitmapSource bg = LoadBitmap(BgFileName);
+            if (bg != null)
+            {
+                BgImage.Source = bg;
             }
 
-            for (int i = 0; i < 110; i++)
+            BitmapSource logo = LoadBitmap(LogoFileName);
+            if (logo != null)
             {
-                double size = 0.8 + _rng.NextDouble() * 2.0;
-                Color col = i % 5 == 0
-                    ? Color.FromRgb(245, 185, 59)
-                    : i % 5 == 1
-                        ? Color.FromRgb(160, 120, 255)
-                        : Color.FromRgb(210, 230, 255);
-
-                var dot = new Ellipse
-                {
-                    Width = size,
-                    Height = size,
-                    Fill = new SolidColorBrush(col),
-                    Opacity = 0.10 + _rng.NextDouble() * 0.55,
-                    IsHitTestVisible = false
-                };
-
-                Canvas.SetLeft(dot, _rng.NextDouble() * 960);
-                Canvas.SetTop(dot, _rng.NextDouble() * 540);
-                BokehCanvas.Children.Add(dot);
-
-                var twinkle = new DoubleAnimation(dot.Opacity, Math.Max(0.04, dot.Opacity * 0.18),
-                    TimeSpan.FromMilliseconds(600 + _rng.Next(1300)))
-                {
-                    AutoReverse = true,
-                    RepeatBehavior = RepeatBehavior.Forever
-                };
-                dot.BeginAnimation(UIElement.OpacityProperty, twinkle);
-
-                var tt = new TranslateTransform(0, 0);
-                dot.RenderTransform = tt;
-                var dy = new DoubleAnimation(0, 5 + _rng.NextDouble() * 12,
-                    TimeSpan.FromMilliseconds(2400 + _rng.Next(2600)))
-                {
-                    AutoReverse = true,
-                    RepeatBehavior = RepeatBehavior.Forever,
-                    EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-                };
-                tt.BeginAnimation(TranslateTransform.YProperty, dy);
+                LogoImage.Source = RemoveBlackBackground(logo);
             }
         }
 
-        private void SpawnFlare()
+        private static string FindFile(string fileName)
         {
-            double x0 = 220, y0 = 390;
-            double x1 = 760, y1 = 150;
-
-            for (int i = 0; i < 7; i++)
+            try
             {
-                double t = i / 6.0;
-                double x = x0 + (x1 - x0) * t;
-                double y = y0 + (y1 - y0) * t;
-                double size = 5 + _rng.NextDouble() * 20;
+                string baseDir = AppContext.BaseDirectory;
 
-                var e = new Ellipse
+                string[] candidates =
                 {
-                    Width = size,
-                    Height = size,
-                    Fill = new SolidColorBrush(Color.FromRgb(142, 208, 255)),
-                    Opacity = 0.10 + _rng.NextDouble() * 0.25,
-                    IsHitTestVisible = false
+                    Path.Combine(baseDir, fileName),
+                    Path.Combine(baseDir, "Resources", fileName),
+                    Path.Combine(Environment.CurrentDirectory, fileName),
+                    Path.Combine(Environment.CurrentDirectory, "Resources", fileName)
                 };
-                e.Effect = new BlurEffect { Radius = 4 + _rng.NextDouble() * 6 };
 
-                Canvas.SetLeft(e, x - size / 2);
-                Canvas.SetTop(e, y - size / 2);
-                FlareCanvas.Children.Add(e);
-
-                var pulse = new DoubleAnimation(e.Opacity, Math.Max(0.05, e.Opacity * 0.35),
-                    TimeSpan.FromMilliseconds(900 + _rng.Next(900)))
+                foreach (var c in candidates)
                 {
-                    AutoReverse = true,
-                    RepeatBehavior = RepeatBehavior.Forever,
-                    BeginTime = TimeSpan.FromMilliseconds(250 + i * 40),
-                    EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-                };
-                e.BeginAnimation(UIElement.OpacityProperty, pulse);
+                    if (File.Exists(c)) return c;
+                }
             }
+            catch { }
+
+            return null;
+        }
+
+        private static BitmapSource LoadBitmap(string fileName)
+        {
+            try
+            {
+                string path = FindFile(fileName);
+                if (path != null)
+                {
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.UriSource = new Uri(path, UriKind.Absolute);
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    return bmp;
+                }
+
+                var res = new BitmapImage();
+                res.BeginInit();
+                res.UriSource = new Uri($"pack://application:,,,/{fileName}", UriKind.Absolute);
+                res.CacheOption = BitmapCacheOption.OnLoad;
+                res.EndInit();
+                res.Freeze();
+                return res;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        // Программное удаление чёрного фона у логотипа с сохранением красных подтёков/свечения
+        private static BitmapSource RemoveBlackBackground(BitmapSource source)
+        {
+            try
+            {
+                var formatted = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+
+                int width = formatted.PixelWidth;
+                int height = formatted.PixelHeight;
+                int stride = width * 4;
+
+                byte[] pixels = new byte[stride * height];
+                formatted.CopyPixels(pixels, stride, 0);
+
+                for (int i = 0; i < pixels.Length; i += 4)
+                {
+                    byte b = pixels[i];
+                    byte g = pixels[i + 1];
+                    byte r = pixels[i + 2];
+
+                    int maxRgb = Math.Max(r, Math.Max(g, b));
+                    byte alpha;
+
+                    if (maxRgb <= 16)
+                    {
+                        alpha = 0;
+                    }
+                    else if (maxRgb < 64)
+                    {
+                        alpha = (byte)((maxRgb - 16) * 255 / (64 - 16));
+
+                        // Сохраняем тёмно-красное свечение/капли
+                        if (r > 24 && r > g * 1.45 && r > b * 1.45)
+                        {
+                            int boost = (int)(alpha * 1.45);
+                            if (boost > 255) boost = 255;
+                            alpha = (byte)boost;
+                        }
+                    }
+                    else
+                    {
+                        alpha = 255;
+                    }
+
+                    pixels[i + 3] = alpha;
+                }
+
+                var result = BitmapSource.Create(
+                    width, height, formatted.DpiX, formatted.DpiY,
+                    PixelFormats.Bgra32, null, pixels, stride);
+
+                result.Freeze();
+                return result;
+            }
+            catch
+            {
+                return source;
+            }
+        }
+
+        private void PlayIntroAudio()
+        {
+            try
+            {
+                string path = FindFile(AudioFileName);
+                _mediaPlayer = new MediaPlayer();
+
+                if (path != null)
+                {
+                    _mediaPlayer.Open(new Uri(path, UriKind.Absolute));
+                }
+                else
+                {
+                    _mediaPlayer.Open(new Uri("pack://application:,,,/" + AudioFileName, UriKind.Absolute));
+                }
+
+                _mediaPlayer.Volume = 1.0;
+                _mediaPlayer.Play();
+            }
+            catch
+            {
+                // Нет файла или плеер не поддерживает — сплэш работает без звука
+            }
+        }
+
+        private void BuildMuzzleSchedule()
+        {
+            // Позиции стволов в мировой сцене 1280x720 по кадру перестрелки у ангара
+            double[][] muzzles =
+            {
+                new double[] { 575, 325, 155, -8 },   // бегущий в центре-слева
+                new double[] { 855, 470, 125, 176 },  // стрелок у красной машины
+                new double[] { 235, 495, 115, 4 },    // стрелок у синей машины
+                new double[] { 640, 545, 95, 0 },     // стрелок у ворот ангара
+                new double[] { 720, 535, 95, 8 }      // второй у ворот
+            };
+
+            var list = new List<MuzzleEvent>();
+
+            double t = 0.06;
+            int idx = 0;
+
+            while (t < 2.45)
+            {
+                var m = muzzles[idx % muzzles.Length];
+                list.Add(new MuzzleEvent
+                {
+                    Time = t,
+                    X = m[0] + (_rng.NextDouble() - 0.5) * 14,
+                    Y = m[1] + (_rng.NextDouble() - 0.5) * 10,
+                    Size = m[2] * (0.85 + _rng.NextDouble() * 0.3),
+                    Angle = m[3] + (_rng.NextDouble() - 0.5) * 12
+                });
+
+                t += 0.085 + _rng.NextDouble() * 0.12;
+                idx++;
+            }
+
+            _muzzleEvents = list.ToArray();
+        }
+
+        // ================= ЦИКЛ 60 FPS =================
+        private void OnRendering(object sender, EventArgs e)
+        {
+            if (!_running || _completed) return;
+
+            double t = _sw.Elapsed.TotalSeconds;
+
+            if (t >= Duration)
+            {
+                ApplyFrame(Duration);
+                CompleteSplash();
+                return;
+            }
+
+            ApplyFrame(t);
+        }
+
+        private void ApplyFrame(double t)
+        {
+            // 1. КАМЕРА + ТРЯСКА
+            double camScale, camTx, camTy, camRot;
+            double shakeX = 0, shakeY = 0, shakeRot = 0;
+
+            double baseScale = 1.08;
+
+            if (t < 2.5)
+            {
+                // 0.0–2.5: жёсткая перестрелка, напряжённая тряска камеры
+                double u = t;
+
+                camScale = baseScale + 0.015 * Math.Sin(u * 3.1);
+                camTx = Math.Sin(u * 1.7) * 10;
+                camTy = Math.Cos(u * 1.3) * 8;
+                camRot = Math.Sin(u * 1.1) * 0.35;
+
+                shakeX = Math.Sin(u * 47.0) * 3.4 + Math.Sin(u * 73.0 + 1.3) * 1.9;
+                shakeY = Math.Cos(u * 53.0) * 2.9 + Math.Sin(u * 89.0 + 0.7) * 1.6;
+                shakeRot = Math.Sin(u * 41.0) * 0.35;
+            }
+            else if (t < 4.2)
+            {
+                // 2.5–4.2: стремительный взлёт камеры вверх к крыше (+35% зум, сдвиг фона вниз)
+                double u = (t - 2.5) / (4.2 - 2.5);
+                double ease = u * u * (3.0 - 2.0 * u);
+                double accel = Math.Pow(u, 1.35);
+
+                double endScale = baseScale * 1.35;
+                camScale = baseScale + (endScale - baseScale) * accel;
+
+                double targetTx = (640.0 - RoofX) * endScale + (ImpactScreenX - 640.0);
+                double targetTy = (360.0 - RoofY) * endScale + (ImpactScreenY - 360.0);
+
+                camTx = (Math.Sin(2.5 * 1.7) * 10) * (1 - ease) + targetTx * accel;
+                camTy = (Math.Cos(2.5 * 1.3) * 8) * (1 - ease) + targetTy * accel;
+                camRot = (Math.Sin(2.5 * 1.1) * 0.35) * (1 - ease);
+
+                shakeX = Math.Sin(t * 60.0) * 1.2 * u;
+                shakeY = Math.Cos(t * 65.0) * 1.0 * u;
+            }
+            else
+            {
+                // 4.2–7.0: фиксация на крыше ангара + ударная тряска с 4.5s
+                double endScale = baseScale * 1.35;
+                camScale = endScale;
+
+                camTx = (640.0 - RoofX) * endScale + (ImpactScreenX - 640.0);
+                camTy = (360.0 - RoofY) * endScale + (ImpactScreenY - 360.0);
+                camRot = 0;
+
+                if (t >= 4.5)
+                {
+                    double dt = t - 4.5;
+                    double decay = Math.Exp(-dt * 8.5);
+
+                    shakeX = Math.Sin(dt * 95.0) * 38.0 * decay + Math.Sin(t * 19.0) * 1.3;
+                    shakeY = Math.Cos(dt * 110.0) * 32.0 * decay + Math.Cos(t * 17.0) * 1.1;
+                    shakeRot = Math.Sin(dt * 80.0) * 2.8 * decay + Math.Sin(t * 11.0) * 0.12;
+                }
+            }
+
+            CamScale.ScaleX = camScale;
+            CamScale.ScaleY = camScale;
+            CamTranslate.X = camTx;
+            CamTranslate.Y = camTy;
+            CamRotate.Angle = camRot;
+
+            ShakeTranslate.X = shakeX;
+            ShakeTranslate.Y = shakeY;
+            ShakeRotate.Angle = shakeRot;
+
+            // 2. ВСПЫШКИ ВЫСТРЕЛОВ (0.0–2.5s)
+            MuzzleCanvas.Children.Clear();
+            double fullFlash = 0.0;
+
+            if (t >= 0.0 && t < 2.55 && _muzzleEvents != null)
+            {
+                foreach (var ev in _muzzleEvents)
+                {
+                    double dt = t - ev.Time;
+                    if (dt < 0 || dt > 0.085) continue;
+
+                    double k = 1.0 - dt / 0.085;
+                    double sz = ev.Size * (0.75 + 0.55 * (1.0 - k));
+
+                    DrawMuzzleFlash(ev.X, ev.Y, sz, ev.Angle, k);
+
+                    fullFlash = Math.Max(fullFlash, k * 0.22);
+                }
+            }
+
+            MuzzleFullFlash.Opacity = fullFlash;
+
+            // 3. ЗАТЕМНЕНИЕ / КОНТРАСТ НА 2.5–4.2s
+            if (t < 2.5)
+            {
+                DarkOverlay.Opacity = 0.0;
+            }
+            else if (t < 4.2)
+            {
+                double u = (t - 2.5) / (4.2 - 2.5);
+                DarkOverlay.Opacity = 0.45 * u;
+            }
+            else if (t < 4.5)
+            {
+                DarkOverlay.Opacity = 0.45;
+            }
+            else
+            {
+                double dt = t - 4.5;
+                DarkOverlay.Opacity = 0.45 + 0.15 * Math.Min(1.0, dt * 2.0);
+            }
+
+            // 4. ЛОГОТИП: ВБИВАНИЕ (4.2–4.5) И ПУЛЬСАЦИЯ (4.5–7.0)
+            if (t < 4.2)
+            {
+                LogoImage.Opacity = 0;
+                LogoScale.ScaleX = 3.0;
+                LogoScale.ScaleY = 3.0;
+                LogoTranslate.Y = -240;
+            }
+            else if (t < 4.5)
+            {
+                double u = (t - 4.2) / 0.3;
+                double easeIn = Math.Pow(u, 1.6);
+
+                LogoImage.Opacity = Math.Min(1.0, u * 4.0);
+
+                double scale = 3.0 - 2.0 * easeIn;
+                LogoScale.ScaleX = scale;
+                LogoScale.ScaleY = scale;
+
+                double yStart = -240.0;
+                double yEnd = 0.0; // уже выровнен по ImpactScreenY (Canvas.Top=105 + 215 = 320)
+                LogoTranslate.Y = yStart + (yEnd - yStart) * easeIn;
+                LogoRotate.Angle = (1.0 - u) * -4.0;
+
+                LogoGlow.BlurRadius = 38;
+                LogoGlow.Opacity = 0.75;
+            }
+            else
+            {
+                double dt = t - 4.5;
+
+                double recoil = Math.Exp(-dt * 18.0) * Math.Sin(dt * 45.0) * 0.055;
+                double pulse = 1.0 + 0.012 * Math.Sin(dt * 6.8);
+
+                LogoScale.ScaleX = 1.0 + recoil + (pulse - 1.0);
+                LogoScale.ScaleY = 1.0 + recoil + (pulse - 1.0);
+                LogoRotate.Angle = Math.Sin(dt * 20.0) * 0.4 * Math.Exp(-dt * 6.0);
+                LogoTranslate.Y = 0;
+                LogoImage.Opacity = 1.0;
+
+                double glowPulse = 0.5 + 0.5 * Math.Sin(dt * 6.8);
+                LogoGlow.BlurRadius = 26 + 26 * glowPulse;
+                LogoGlow.Opacity = 0.55 + 0.45 * glowPulse;
+            }
+
+            // 5. ТРЕЩИНЫ НА КРЫШЕ (с 4.5s)
+            if (t >= 4.5 && !_impactDone)
+            {
+                _impactDone = true;
+                DrawRoofCracks();
+            }
+
+            // Пульсация свечения трещин
+            if (t >= 4.5)
+            {
+                double dt = t - 4.5;
+                double p = 0.82 + 0.18 * Math.Sin(dt * 6.8);
+                CracksCanvas.Opacity = p;
+            }
+
+            // 6. КРАСНО-БЕЛАЯ УДАРНАЯ ВСПЫШКА НА 4.5s
+            if (t >= 4.5 && t < 4.85)
+            {
+                double dt = t - 4.5;
+                double flash = Math.Exp(-dt * 24.0);
+                ImpactFlash.Opacity = Math.Clamp(flash * 0.95, 0, 1);
+            }
+            else
+            {
+                ImpactFlash.Opacity = 0;
+            }
+
+            // 7. HUD ЗАГРУЗКИ (4.6–7.0)
+            if (t < 4.5)
+            {
+                LoadingHud.Opacity = 0;
+            }
+            else
+            {
+                double appear = Math.Clamp((t - 4.5) / 0.35, 0, 1);
+                LoadingHud.Opacity = appear;
+
+                double prog = Math.Clamp((t - 4.6) / (7.0 - 4.6), 0, 1);
+                double barWidth = 820.0 * prog;
+
+                ProgressFill.Width = barWidth;
+                ProgressGloss.Width = Math.Max(0, barWidth - 4);
+
+                int pct = (int)Math.Round(prog * 100.0);
+                PercentText.Text = $"{pct}%";
+
+                if (pct < 30)
+                    StatusText.Text = "ИНИЦИАЛИЗАЦИЯ СИСТЕМЫ...";
+                else if (pct < 65)
+                    StatusText.Text = "СИНХРОНИЗАЦИЯ ОВЕРЛЕЯ...";
+                else if (pct < 94)
+                    StatusText.Text = "КАЛИБРОВКА ПРОФИЛЕЙ...";
+                else
+                    StatusText.Text = "ГОТОВО К ЗАПУСКУ";
+            }
+
+            // 8. FADE-OUT ЗВУКА 5.5–7.0s
+            try
+            {
+                if (_mediaPlayer != null)
+                {
+                    if (t < 5.5)
+                    {
+                        _mediaPlayer.Volume = 1.0;
+                    }
+                    else if (t < 7.0)
+                    {
+                        double v = 1.0 - (t - 5.5) / 1.5;
+                        _mediaPlayer.Volume = Math.Clamp(v, 0.0, 1.0);
+                    }
+                    else
+                    {
+                        _mediaPlayer.Volume = 0.0;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        // ================= ВСПЫШКИ ВЫСТРЕЛОВ =================
+        private void DrawMuzzleFlash(double x, double y, double size, double angleDeg, double life)
+        {
+            var container = new Canvas();
+            Canvas.SetLeft(container, x);
+            Canvas.SetTop(container, y);
+
+            var core = new Ellipse
+            {
+                Width = size * 0.9,
+                Height = size * 0.65,
+                Opacity = Math.Clamp(life * 1.2, 0, 1)
+            };
+            var coreBrush = new RadialGradientBrush
+            {
+                GradientOrigin = new Point(0.35, 0.5),
+                Center = new Point(0.35, 0.5),
+                RadiusX = 0.65,
+                RadiusY = 0.55
+            };
+            coreBrush.GradientStops.Add(new GradientStop(Color.FromRgb(255, 255, 235), 0));
+            coreBrush.GradientStops.Add(new GradientStop(Color.FromRgb(255, 210, 80), 0.35));
+            coreBrush.GradientStops.Add(new GradientStop(Color.FromArgb(180, 255, 110, 0), 0.7));
+            coreBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 60, 0), 1));
+            core.Fill = coreBrush;
+
+            Canvas.SetLeft(core, -size * 0.35);
+            Canvas.SetTop(core, -size * 0.32);
+            container.Children.Add(core);
+
+            var streak = new Polygon
+            {
+                Opacity = Math.Clamp(life * 1.1, 0, 1),
+                Fill = new SolidColorBrush(Color.FromArgb(210, 255, 230, 150)),
+                Points = new PointCollection
+                {
+                    new Point(0, -size * 0.08),
+                    new Point(size * 0.85, 0),
+                    new Point(0, size * 0.08),
+                    new Point(-size * 0.2, 0)
+                }
+            };
+            container.Children.Add(streak);
+
+            container.RenderTransform = new RotateTransform(angleDeg, 0, 0);
+            MuzzleCanvas.Children.Add(container);
+        }
+
+        // ================= ПРОЦЕДУРНЫЕ ТРЕЩИНЫ НА КРЫШЕ =================
+        private void DrawRoofCracks()
+        {
+            CracksCanvas.Children.Clear();
+
+            // Тёмная вмятина/разлом под логотипом
+            var crater = new Ellipse
+            {
+                Width = 480,
+                Height = 310,
+                Opacity = 0.88
+            };
+            var craterBrush = new RadialGradientBrush();
+            craterBrush.GradientStops.Add(new GradientStop(Color.FromArgb(235, 8, 0, 0), 0));
+            craterBrush.GradientStops.Add(new GradientStop(Color.FromArgb(175, 28, 0, 0), 0.45));
+            craterBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, 0, 0, 0), 1));
+            crater.Fill = craterBrush;
+            Canvas.SetLeft(crater, RoofX - 240);
+            Canvas.SetTop(crater, RoofY - 155);
+            CracksCanvas.Children.Add(crater);
+
+            int mainCount = 18;
+
+            for (int i = 0; i < mainCount; i++)
+            {
+                double angle = (Math.PI * 2.0 * i / mainCount) + (_rng.NextDouble() - 0.5) * 0.18;
+                double len = 110 + _rng.NextDouble() * 195;
+
+                if (Math.Abs(Math.Cos(angle)) > 0.75)
+                    len *= 1.25;
+
+                Point p0 = new Point(RoofX + Math.Cos(angle) * 35, RoofY + Math.Sin(angle) * 22);
+                Point p1 = new Point(
+                    RoofX + Math.Cos(angle + (_rng.NextDouble() - 0.5) * 0.35) * len * 0.55,
+                    RoofY + Math.Sin(angle + (_rng.NextDouble() - 0.5) * 0.35) * len * 0.36);
+
+                Point p2 = new Point(
+                    RoofX + Math.Cos(angle + (_rng.NextDouble() - 0.5) * 0.5) * len,
+                    RoofY + Math.Sin(angle + (_rng.NextDouble() - 0.5) * 0.5) * len * 0.68);
+
+                DrawCrackBranch(p0, p1, p2, 6.5 - (i % 3) * 1.2);
+
+                int sub = 1 + _rng.Next(0, 2);
+                for (int s = 0; s < sub; s++)
+                {
+                    double tSub = 0.35 + _rng.NextDouble() * 0.45;
+                    Point mid = new Point(
+                        p0.X + (p2.X - p0.X) * tSub,
+                        p0.Y + (p2.Y - p0.Y) * tSub);
+
+                    double subAngle = angle + (_rng.NextDouble() > 0.5 ? 1 : -1) * (0.45 + _rng.NextDouble() * 0.5);
+                    double subLen = 45 + _rng.NextDouble() * 80;
+
+                    Point sm = new Point(
+                        mid.X + Math.Cos(subAngle) * subLen * 0.5,
+                        mid.Y + Math.Sin(subAngle) * subLen * 0.35);
+
+                    Point se = new Point(
+                        mid.X + Math.Cos(subAngle + (_rng.NextDouble() - 0.5) * 0.4) * subLen,
+                        mid.Y + Math.Sin(subAngle + (_rng.NextDouble() - 0.5) * 0.4) * subLen * 0.65);
+
+                    DrawCrackBranch(mid, sm, se, 3.6);
+                }
+            }
+        }
+
+        private void DrawCrackBranch(Point a, Point b, Point c, double baseWidth)
+        {
+            var geo = new PathGeometry();
+            var fig = new PathFigure { StartPoint = a, IsClosed = false, IsFilled = false };
+            fig.Segments.Add(new PolyLineSegment(new PointCollection { b, c }, true));
+            geo.Figures.Add(fig);
+
+            var glow = new Path
+            {
+                Data = geo,
+                Stroke = new SolidColorBrush(Color.FromArgb(180, 255, 20, 20)),
+                StrokeThickness = baseWidth * 3.1,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Opacity = 0.75,
+                Effect = new DropShadowEffect
+                {
+                    Color = Color.FromRgb(255, 0, 0),
+                    BlurRadius = 20,
+                    ShadowDepth = 0,
+                    Opacity = 0.95
+                }
+            };
+            CracksCanvas.Children.Add(glow);
+
+            var dark = new Path
+            {
+                Data = geo,
+                Stroke = new SolidColorBrush(Color.FromRgb(10, 0, 0)),
+                StrokeThickness = baseWidth * 1.35,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round
+            };
+            CracksCanvas.Children.Add(dark);
+
+            var hot = new Path
+            {
+                Data = geo,
+                Stroke = new SolidColorBrush(Color.FromArgb(240, 255, 65, 35)),
+                StrokeThickness = Math.Max(1.2, baseWidth * 0.38),
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round
+            };
+            CracksCanvas.Children.Add(hot);
         }
     }
 }
